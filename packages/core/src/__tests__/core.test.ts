@@ -1,0 +1,195 @@
+import { describe, expect, it } from "vitest";
+import {
+  computeAuditScoreAndFindings,
+  decodeConsentModeV2,
+  evaluateBaselineAssertions,
+  isPrivateIpv4,
+  isPrivateIpv6,
+  normalizeAndValidateTargetUrl,
+  parseTelemetryRequest,
+  REDACTED_MARKER,
+  sanitizeUrl,
+  scrubObjectDeep,
+  SsrfValidationError,
+  type BaselineAssertion,
+  type PhaseResult,
+} from "../index.ts";
+
+describe("Consent Mode v2 Decoder (gcs / gcd)", () => {
+  it("decodes all four gcs basic consent combinations", () => {
+    expect(decodeConsentModeV2("G100")?.gcs_decoded).toEqual({
+      ad_storage: "denied",
+      analytics_storage: "denied",
+    });
+    expect(decodeConsentModeV2("G111")?.gcs_decoded).toEqual({
+      ad_storage: "granted",
+      analytics_storage: "granted",
+    });
+  });
+
+  it("decodes granular gcd v2 states accurately", () => {
+    const deniedDefault = decodeConsentModeV2("G100", "11p1p1p1p5");
+    expect(deniedDefault?.gcd_decoded).toEqual({
+      ad_storage: "denied_default",
+      analytics_storage: "denied_default",
+      ad_user_data: "denied_default",
+      ad_personalization: "denied_default",
+    });
+
+    const postAccept = decodeConsentModeV2("G111", "11r1r1r1r5");
+    expect(postAccept?.gcd_decoded?.ad_user_data).toBe("denied_to_granted");
+    expect(postAccept?.gcd_decoded?.ad_personalization).toBe("denied_to_granted");
+  });
+});
+
+describe("Vendor Telemetry Parsers", () => {
+  it("splits batched GA4 POST /g/collect payloads into atomic events", () => {
+    const url = "https://region1.google-analytics.com/g/collect?v=2&tid=G-ABC12345&gcs=G111&gcd=11r1r1r1r5";
+    const body = "en=page_view&_p=1\r\nen=add_to_cart&epn.value=149.50&ep.currency=USD";
+
+    const events = parseTelemetryRequest(url, "POST", body);
+    expect(events).toHaveLength(2);
+    expect(events[0]?.event_name).toBe("page_view");
+    expect(events[1]?.event_name).toBe("add_to_cart");
+    expect(events[1]?.value).toBe(149.5);
+    expect(events[1]?.currency).toBe("USD");
+    expect(events[1]?.endpoint_type).toBe("standard");
+  });
+
+  it("identifies first-party sGTM GA4 endpoints cleanly", () => {
+    const url = "https://metrics.acmeshop.com/g/collect?v=2&tid=G-SGTM999&en=begin_checkout&gcs=G111";
+    const events = parseTelemetryRequest(url, "GET", null);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.endpoint_type).toBe("first_party_sgtm");
+    expect(events[0]?.tag_id).toBe("G-SGTM999");
+  });
+
+  it("extracts Meta Pixel event_id, value, and currency while ignoring Microdata", () => {
+    const atc = parseTelemetryRequest(
+      "https://www.facebook.com/tr/?id=9988776655&ev=AddToCart&eid=evt_123&cd[value]=89.99&cd[currency]=EUR",
+      "GET",
+      null
+    );
+    expect(atc).toHaveLength(1);
+    expect(atc[0]?.event_id).toBe("evt_123");
+    expect(atc[0]?.value).toBe(89.99);
+    expect(atc[0]?.currency).toBe("EUR");
+
+    const micro = parseTelemetryRequest(
+      "https://www.facebook.com/tr/?id=9988776655&ev=Microdata",
+      "GET",
+      null
+    );
+    expect(micro).toHaveLength(0);
+  });
+});
+
+describe("Zero-PII Synchronous Redaction", () => {
+  it("redacts sensitive query keys, raw emails, and phone numbers while preserving Pixel IDs", () => {
+    const raw =
+      "https://www.facebook.com/tr/?id=123456789012345&ev=Lead&em=hashedval&ud[em]=jane@example.com&custom=call+14155552671";
+    const cleaned = sanitizeUrl(raw);
+
+    expect(cleaned).toContain("id=123456789012345");
+    expect(cleaned).not.toContain("jane@example.com");
+    expect(cleaned).not.toContain("hashedval");
+    expect(cleaned).toContain(encodeURIComponent(REDACTED_MARKER));
+  });
+
+  it("recursively scrubs nested dataLayer objects", () => {
+    const scrubbed = scrubObjectDeep({
+      event: "purchase",
+      user_email: "buyer@shop.com",
+      nested: { note: "contact support@shop.com", ph: "5551234567" },
+    });
+    expect(scrubbed.user_email).toBe(REDACTED_MARKER);
+    expect(scrubbed.nested.note).toContain(REDACTED_MARKER);
+    expect(scrubbed.nested.ph).toBe(REDACTED_MARKER);
+  });
+});
+
+describe("SSRF Security Gate", () => {
+  it("blocks localhost, metadata IP, and private IPv4/IPv6 ranges", () => {
+    expect(isPrivateIpv4("127.0.0.1")).toBe(true);
+    expect(isPrivateIpv4("169.254.169.254")).toBe(true);
+    expect(isPrivateIpv4("10.20.30.40")).toBe(true);
+    expect(isPrivateIpv4("172.16.0.5")).toBe(true);
+    expect(isPrivateIpv4("192.168.1.1")).toBe(true);
+    expect(isPrivateIpv4("93.184.216.34")).toBe(false);
+
+    expect(isPrivateIpv6("::1")).toBe(true);
+    expect(isPrivateIpv6("fe80::1")).toBe(true);
+    expect(isPrivateIpv6("2606:2800:220:1:248:1893:25c8:1946")).toBe(false);
+
+    expect(() => normalizeAndValidateTargetUrl("http://169.254.169.254/latest/meta-data")).toThrow(
+      SsrfValidationError
+    );
+    expect(() => normalizeAndValidateTargetUrl("http://localhost:3000")).toThrow(SsrfValidationError);
+  });
+});
+
+describe("Deterministic 0-100 Health Score & Baseline Assertions", () => {
+  const mkPhase = (
+    phase: PhaseResult["phase"],
+    events: PhaseResult["events"],
+    state: PhaseResult["state"] = "completed"
+  ): PhaseResult => ({
+    phase,
+    state,
+    cookies_set: [],
+    events,
+    data_layer_events: [],
+    consent_mode_summary: events[0]?.consent_mode_v2 ?? null,
+    elapsed_ms: 1000,
+  });
+
+  it("deducts -35 for Meta Pre-Consent leak and -30 for Reject All leak", () => {
+    const metaHit = parseTelemetryRequest(
+      "https://www.facebook.com/tr/?id=111222333&ev=PageView",
+      "GET",
+      null
+    );
+    const result = computeAuditScoreAndFindings(
+      mkPhase("pre_consent", metaHit),
+      mkPhase("reject_all", metaHit),
+      mkPhase("accept_all", metaHit),
+      "Cookiebot"
+    );
+
+    expect(result.health_score).toBe(35);
+    expect(result.status).toBe("failed");
+    expect(result.findings.map((f) => f.code)).toEqual([
+      "CRITICAL_PRE_CONSENT_LEAK",
+      "CRITICAL_REJECT_LEAK",
+    ]);
+  });
+
+  it("flags dropped numeric value parameter on AddToCart baseline assertion", () => {
+    const badMetaHit = parseTelemetryRequest(
+      "https://www.facebook.com/tr/?id=111222333&ev=AddToCart&eid=e1&cd[value]=0&cd[currency]=USD",
+      "GET",
+      null
+    );
+    const assertions: BaselineAssertion[] = [
+      {
+        step_order: 2,
+        consent_state: "accept_all",
+        vendor: "meta_pixel",
+        tag_id: "111222333",
+        event_name: "AddToCart",
+        required_params: [
+          { key: "value", rule: "numeric_gt_zero" },
+          { key: "currency", rule: "iso_4217" },
+          { key: "event_id", rule: "non_empty_string" },
+        ],
+        max_fires: 1,
+        forbidden: false,
+      },
+    ];
+
+    const violations = evaluateBaselineAssertions(2, "accept_all", badMetaHit, assertions);
+    expect(violations).toHaveLength(1);
+    expect(violations[0]?.category).toBe("param_drop");
+    expect(violations[0]?.severity).toBe("critical");
+  });
+});

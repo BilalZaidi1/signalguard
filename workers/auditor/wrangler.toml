@@ -1,0 +1,26 @@
+name = "signalguard-auditor"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[browser]
+binding = "MYBROWSER"
+
+[[r2_buckets]]
+binding = "ARTIFACTS_BUCKET"
+bucket_name = "signalguard-artifacts"
+
+[[queues.producers]]
+binding = "RETRY_QUEUE"
+queue = "sg-retry-confirm"
+
+[[queues.consumers]]
+queue = "sg-journey-runs"
+max_batch_size = 5
+max_concurrency = 40
+dead_letter_queue = "sg-journey-dlq"
+
+[[queues.consumers]]
+queue = "sg-retry-confirm"
+max_batch_size = 5
+max_concurrency = 20
