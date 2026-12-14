@@ -23,7 +23,8 @@ Each phase is sized to fit one working session and ends with a green build pushe
 - [x] `/api/v1/internal/cron/dispatch` pushes jobs to the Cloudflare Queue, with release on failure.
 - [x] `/api/v1/internal/cron/digest` sends the Monday 08:00 local-time Slack and email digest, with a 6-day resend guard.
 - [x] Shared `computeNextRunAt` and `isDigestDue` in core, with tests.
-- [x] Weekly CMP selector canary (GitHub Actions).
+- [x] Weekly CMP selector canary (GitHub Actions). First run: OneTrust and CookieYes passed, 10 were skipped because US runners don't see EU-only banners.
+- [ ] Follow-up: run the canary from an EU egress (the Cloudflare Browser Run EU region, or an EU proxy) so all 12 vendors are checked.
 
 ## Phase 4: authenticated dashboard
 - Supabase Auth: Google OAuth and magic link, plus workspace bootstrap.
