@@ -37,18 +37,32 @@ pnpm --filter @signalguard/web dev
 
 ## Deployment order
 
-1. **Supabase**: apply `supabase/migrations/0001_signalguard_init.sql` and configure Google OAuth / Magic Link.
-2. **Cloudflare** (`workers/auditor`): create the R2 bucket `signalguard-artifacts` and the queues `sg-journey-runs`, `sg-retry-confirm` and `sg-journey-dlq`. Set the secrets `STREAM_TOKEN_SECRET`, `INTERNAL_CALLBACK_SECRET` and `OPENAI_API_KEY`, then run `pnpm worker:deploy`.
-3. **Vercel** (`apps/web`): set the environment variables, then deploy.
+1. **Supabase**
+   - Apply `supabase/migrations/0001_signalguard_init.sql`, then `0002_scheduling_digest_retention.sql`. Migration `0002` needs the `pg_cron` and `pg_net` extensions.
+   - Before applying `0002`, add two Vault secrets: `sg_app_url` (for example `https://signalguard.dev`) and `sg_cron_secret` (the same value as `CRON_SECRET` in Vercel).
+   - Configure Google OAuth and Magic Link.
+2. **Cloudflare** (`workers/auditor`)
+   - Create the R2 bucket `signalguard-artifacts`, with a lifecycle rule that deletes objects after 180 days.
+   - Create the queues `sg-journey-runs`, `sg-retry-confirm` and `sg-journey-dlq`.
+   - Set the Worker secrets `STREAM_TOKEN_SECRET`, `INTERNAL_CALLBACK_SECRET` and `OPENAI_API_KEY`, then run `pnpm worker:deploy`.
+   - Create an API token with **Queues: Edit** permission, so Vercel can enqueue scheduled runs.
+3. **Vercel** (`apps/web`): set every variable in `apps/web/.env.example`, including `CRON_SECRET`, `CF_ACCOUNT_ID`, `CF_JOURNEY_QUEUE_ID`, `CF_QUEUES_API_TOKEN`, `DATA_ENCRYPTION_KEY` and `RESEND_API_KEY`. Then deploy.
 4. **Paddle**: create the Site ($39), Agency ($99) and Scale ($199) prices, then point the webhook to `/api/v1/webhooks/paddle`.
+
+## Background jobs
+
+| Job | Schedule (UTC) | What it does |
+| --- | --- | --- |
+| `sg-dispatch-journeys` | every 15 min | `claim_due_journeys()` claims due journeys on paid plans, and `/api/v1/internal/cron/dispatch` pushes them to the `sg-journey-runs` queue. If a push fails, the runs are released and retried at the next sweep. |
+| `sg-monday-digest` | hourly at :02 | `/api/v1/internal/cron/digest` sends a Slack and email digest to each workspace whose local time is Monday 08:00. |
+| `sg-past-due-pause` | hourly at :10 | Pauses workspaces that are still `past_due` after 72 hours. |
+| `sg-retention-purge` | daily at 03:30 | Deletes free audits after 7 days, Site-plan runs after 90 days and Agency/Scale runs after 180 days, plus stale rate-limit and Paddle rows. |
+| CMP canary (GitHub Actions) | Sundays 04:00 | Checks the cookie-banner selectors against the CMP vendors' own sites. The job fails on real selector drift. |
 
 ## Status
 
 The backend, PLG scanner, 3-state auditor, billing webhooks, agency status pages and core tests are implemented (sprints 1–4).
 
-Still to build:
+Also done: the SEO tool pages, CI, scheduled dispatch, the Monday digest, data retention and the CMP canary (phases 1 and 3).
 
-- Authenticated dashboard UI: fleet overview, journey builder and calibration canvas, incident diff view.
-- `pg_cron` schedules and Monday digest emails.
-- Programmatic SEO tool pages.
-- CI workflow.
+Still to build: the authenticated dashboard (Phase 4). See [docs/ROADMAP.md](docs/ROADMAP.md).

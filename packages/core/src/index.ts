@@ -5,3 +5,4 @@ export * from "./parsers/telemetry.ts";
 export * from "./scoring/health-score.ts";
 export * from "./security/ssrf.ts";
 export * from "./scoring/assertions.ts";
+export * from "./scheduling/schedule.ts";

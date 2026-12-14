@@ -8,7 +8,7 @@ Each phase is sized to fit one working session and ends with a green build pushe
 - Core engine, 3-state auditor, PLG scanner, shareable reports, billing webhooks, agency status pages, Supabase schema (sprints 1–4).
 - 10 unit tests passing, all packages typecheck, web app builds.
 
-## Phase 1: acquisition and safety net (this phase)
+## Phase 1: acquisition and safety net (done)
 - [x] Programmatic SEO tool pages: `/tools/ga4-consent-mode-v2-checker`, `/tools/meta-pixel-leak-scanner`, `/tools/shopify-tag-health-test`, `/tools/cookiebot-breakage-auditor`. Each page has the live scanner, an explainer, an FAQ with JSON-LD, and cross-links.
 - [x] `sitemap.xml` and `robots.txt`.
 - [x] GitHub Actions CI: install, unit tests, typecheck, web build on every push and PR.
@@ -18,10 +18,12 @@ Each phase is sized to fit one working session and ends with a green build pushe
 - Post the free-audit offer in r/PPC, r/GoogleTagManager and r/GoogleAnalytics.
 - Go / no-go: leaks found on at least 40% of sites, plus 3 agency or 5 store pre-commitments.
 
-## Phase 3: paid retention backend
-- Supabase `pg_cron` jobs: staggered 15-minute journey sweeps, 72-hour `past_due` pause, nightly 7/90/180-day TTL cleanup.
-- Monday health digest email (Resend), sent at 08:00 in each workspace's time zone.
-- Weekly CI canary that checks the CMP selector registry against live banners.
+## Phase 3: paid retention backend (done)
+- [x] Migration `0002`: `claim_due_journeys()` with `SKIP LOCKED`, `release_unsent_runs()`, 72-hour `past_due` pause, 7/90/180-day retention purge, digest stats and `pg_cron` schedules. Settings come from Vault.
+- [x] `/api/v1/internal/cron/dispatch` pushes jobs to the Cloudflare Queue, with release on failure.
+- [x] `/api/v1/internal/cron/digest` sends the Monday 08:00 local-time Slack and email digest, with a 6-day resend guard.
+- [x] Shared `computeNextRunAt` and `isDigestDue` in core, with tests.
+- [x] Weekly CMP selector canary (GitHub Actions).
 
 ## Phase 4: authenticated dashboard
 - Supabase Auth: Google OAuth and magic link, plus workspace bootstrap.

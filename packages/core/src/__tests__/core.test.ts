@@ -193,3 +193,52 @@ describe("Deterministic 0-100 Health Score & Baseline Assertions", () => {
     expect(violations[0]?.severity).toBe("critical");
   });
 });
+
+import { buildDigestHeadline, computeNextRunAt, isDigestDue } from "../scheduling/schedule.ts";
+
+describe("computeNextRunAt", () => {
+  it("schedules daily_06 later the same day when before 06:slot", () => {
+    const next = computeNextRunAt("daily_06", 17, new Date("2026-12-14T03:00:00Z"));
+    expect(next.toISOString()).toBe("2026-12-14T06:17:00.000Z");
+  });
+  it("rolls daily_06 to the next day once the slot has passed", () => {
+    const next = computeNextRunAt("daily_06", 17, new Date("2026-12-14T06:17:00Z"));
+    expect(next.toISOString()).toBe("2026-12-15T06:17:00.000Z");
+  });
+  it("uses the next 6-hour slot for every_6h", () => {
+    const next = computeNextRunAt("every_6h", 5, new Date("2026-12-14T13:00:00Z"));
+    expect(next.toISOString()).toBe("2026-12-14T18:05:00.000Z");
+  });
+  it("wraps every_12h past midnight across month boundaries", () => {
+    const next = computeNextRunAt("every_12h", 0, new Date("2026-12-31T19:00:00Z"));
+    expect(next.toISOString()).toBe("2027-01-01T06:00:00.000Z");
+  });
+});
+
+describe("isDigestDue", () => {
+  // 2026-12-14 is a Monday.
+  it("fires at Monday 08:00 in the workspace time zone", () => {
+    expect(isDigestDue("MON_08", "Europe/Berlin", new Date("2026-12-14T07:30:00Z"))).toBe(true);
+    expect(isDigestDue("MON_08", "Europe/Berlin", new Date("2026-12-14T08:30:00Z"))).toBe(false);
+  });
+  it("handles zones where Monday 08:00 is still Sunday in UTC", () => {
+    expect(isDigestDue("MON_08", "Pacific/Auckland", new Date("2026-12-13T19:10:00Z"))).toBe(true);
+  });
+  it("falls back to UTC for an invalid zone and rejects malformed settings", () => {
+    expect(isDigestDue("MON_08", "Not/AZone", new Date("2026-12-14T08:05:00Z"))).toBe(true);
+    expect(isDigestDue("MONDAY", "UTC", new Date("2026-12-14T08:05:00Z"))).toBe(false);
+  });
+  it("builds a readable headline", () => {
+    expect(
+      buildDigestHeadline({
+        workspaceName: "Acme",
+        domainsMonitored: 10,
+        domainsHealthy: 9,
+        runsExecuted: 270,
+        openIncidents: 1,
+        incidentsResolved: 2,
+        criticalLeaks: 1,
+      })
+    ).toBe("9 of 10 funnels verified healthy across 270 runs · 1 critical leak · 2 resolved");
+  });
+});
