@@ -6,7 +6,8 @@ import { handleJourneyQueueBatch, type JourneyQueueJob, type QueueEnv } from "./
 
 export interface Env extends QueueEnv {
   MYBROWSER: Fetcher;
-  ARTIFACTS_BUCKET: R2Bucket;
+  /** Optional: when R2 is not enabled, runs still work but keep no raw artifact. */
+  ARTIFACTS_BUCKET?: R2Bucket;
   STREAM_TOKEN_SECRET: string;
   INTERNAL_CALLBACK_URL: string;
   INTERNAL_CALLBACK_SECRET: string;
@@ -171,10 +172,14 @@ export default {
             },
           });
 
-          const r2Key = `runs/${new Date().toISOString().slice(0, 10)}/${auditId}.json`;
-          await env.ARTIFACTS_BUCKET.put(r2Key, JSON.stringify(report), {
-            httpMetadata: { contentType: "application/json" },
-          });
+          const r2Key = env.ARTIFACTS_BUCKET
+            ? `runs/${new Date().toISOString().slice(0, 10)}/${auditId}.json`
+            : null;
+          if (env.ARTIFACTS_BUCKET && r2Key) {
+            await env.ARTIFACTS_BUCKET.put(r2Key, JSON.stringify(report), {
+              httpMetadata: { contentType: "application/json" },
+            });
+          }
 
           const callbackPayload = JSON.stringify({
             run_id: auditId,

@@ -18,7 +18,8 @@ export interface JourneyQueueJob {
 
 export interface QueueEnv {
   MYBROWSER: Fetcher;
-  ARTIFACTS_BUCKET: R2Bucket;
+  /** Optional: when R2 is not enabled, runs still work but keep no raw artifact. */
+  ARTIFACTS_BUCKET?: R2Bucket;
   RETRY_QUEUE: Queue<JourneyQueueJob>;
   OPENAI_API_KEY?: string;
   LLM_PROVIDER?: string;
@@ -78,10 +79,14 @@ export async function handleJourneyQueueBatch(
         }
       );
 
-      const r2Key = `journeys/${new Date().toISOString().slice(0, 10)}/${job.run_id}.json`;
-      await env.ARTIFACTS_BUCKET.put(r2Key, JSON.stringify(result), {
-        httpMetadata: { contentType: "application/json" },
-      });
+      const r2Key = env.ARTIFACTS_BUCKET
+        ? `journeys/${new Date().toISOString().slice(0, 10)}/${job.run_id}.json`
+        : null;
+      if (env.ARTIFACTS_BUCKET && r2Key) {
+        await env.ARTIFACTS_BUCKET.put(r2Key, JSON.stringify(result), {
+          httpMetadata: { contentType: "application/json" },
+        });
+      }
 
       const isFailureNeedingRetry =
         (result.status === "failed" || result.status === "warning") && !job.is_confirmation_retry;

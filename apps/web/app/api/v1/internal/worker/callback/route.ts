@@ -18,7 +18,7 @@ const CallbackSchema = z.object({
   health_score: z.number().int().min(0).max(100),
   cmp_detected: z.string().nullable(),
   duration_ms: z.number().int().nonnegative(),
-  r2_artifact_key: z.string().optional(),
+  r2_artifact_key: z.string().nullish(),
   consent_results: z.record(z.unknown()),
   findings: z.array(z.unknown()).default([]),
   selector_heal_log: z.array(z.unknown()).optional().default([]),
