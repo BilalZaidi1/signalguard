@@ -242,3 +242,26 @@ describe("isDigestDue", () => {
     ).toBe("9 of 10 funnels verified healthy across 270 runs · 1 critical leak · 2 resolved");
   });
 });
+
+import { diffLines, normalizeHostname, PLAN_LIMITS } from "../plans.ts";
+
+describe("plans and dashboard helpers", () => {
+  it("defines monotonic plan limits", () => {
+    expect(PLAN_LIMITS.free.domains).toBe(0);
+    expect(PLAN_LIMITS.site.domains).toBeLessThan(PLAN_LIMITS.agency.domains);
+    expect(PLAN_LIMITS.agency.activeJourneys).toBeLessThan(PLAN_LIMITS.scale.activeJourneys);
+  });
+  it("normalizes hostnames and rejects junk", () => {
+    expect(normalizeHostname("https://Shop.Example.com/products/x?y=1")).toBe("shop.example.com");
+    expect(normalizeHostname("example.co.uk")).toBe("example.co.uk");
+    expect(normalizeHostname("localhost")).toBeNull();
+    expect(normalizeHostname("http://10.0.0.1")).toBeNull();
+    expect(normalizeHostname("   ")).toBeNull();
+  });
+  it("diffs lines with additions and removals", () => {
+    const d = diffLines('{\n  "ev": "Purchase",\n  "value": 10\n}', '{\n  "ev": "Purchase",\n  "currency": "EUR"\n}');
+    expect(d.filter((l) => l.kind === "removed").map((l) => l.text.trim())).toEqual(['"value": 10']);
+    expect(d.filter((l) => l.kind === "added").map((l) => l.text.trim())).toEqual(['"currency": "EUR"']);
+    expect(d.filter((l) => l.kind === "same")).toHaveLength(3);
+  });
+});

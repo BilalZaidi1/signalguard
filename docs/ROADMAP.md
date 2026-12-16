@@ -26,12 +26,17 @@ Each phase is sized to fit one working session and ends with a green build pushe
 - [x] Weekly CMP selector canary (GitHub Actions). First run: OneTrust and CookieYes passed, 10 were skipped because US runners don't see EU-only banners.
 - [ ] Follow-up: run the canary from an EU egress (the Cloudflare Browser Run EU region, or an EU proxy) so all 12 vendors are checked.
 
-## Phase 4: authenticated dashboard
-- Supabase Auth: Google OAuth and magic link, plus workspace bootstrap.
-- Agency fleet overview: domains, health score, last run, open incidents.
-- Journey builder and calibration canvas: plain-English steps, AI-compiled selectors, baseline lock.
-- Incident detail: before/after JSON payload diff and the AI fix ticket.
-- Settings: Slack/email alerts, deploy-webhook tokens, status-page passcode, Paddle checkout.
+## Phase 4a: authenticated dashboard (done)
+- [x] Supabase Auth: magic link and Google OAuth, the `/auth/callback` route, a session-refresh middleware, and workspace onboarding.
+- [x] Migration `0003`: column-level grants so users can't change their own plan, billing, tokens or secrets. Plus database-enforced domain and journey limits per plan, and a journey/domain workspace check.
+- [x] Fleet overview, domain detail (journeys, recent runs, open incidents), and the incident list and detail views (AI ticket, before/after payload diff, mute/resolve/reopen).
+- [x] Settings (workspace, digest time zone and hour, encrypted Slack webhook), deploy-webhook tokens, client status pages with a passcode, and Paddle checkout.
+- [x] Verified end to end in a browser against Postgres 16 + PostgREST with RLS, using a local stand-in for Supabase.
+
+## Phase 4b: journey builder
+- Worker calibration endpoint: plain-English steps → AI-compiled selectors → dry run → discovered events.
+- Split-pane builder and calibration canvas in `/dashboard/domains/[id]`; lock the baseline assertions and save the journey.
+- Un-pause soft-locked domains when a Paddle upgrade arrives.
 
 ## Phase 5: launch
 - Deploy in order: Supabase → Cloudflare Worker, R2 and Queues → Vercel → Paddle.

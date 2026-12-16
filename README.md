@@ -38,9 +38,9 @@ pnpm --filter @signalguard/web dev
 ## Deployment order
 
 1. **Supabase**
-   - Apply `supabase/migrations/0001_signalguard_init.sql`, then `0002_scheduling_digest_retention.sql`. Migration `0002` needs the `pg_cron` and `pg_net` extensions.
+   - Apply the migrations in order: `0001_signalguard_init.sql`, `0002_scheduling_digest_retention.sql`, then `0003_dashboard_security.sql`. Migration `0002` needs the `pg_cron` and `pg_net` extensions.
    - Before applying `0002`, add two Vault secrets: `sg_app_url` (for example `https://signalguard.dev`) and `sg_cron_secret` (the same value as `CRON_SECRET` in Vercel).
-   - Configure Google OAuth and Magic Link.
+   - Configure Google OAuth and Magic Link. Add `<app-url>/auth/callback` to the allowed redirect URLs.
 2. **Cloudflare** (`workers/auditor`)
    - Create the R2 bucket `signalguard-artifacts`, with a lifecycle rule that deletes objects after 180 days.
    - Create the queues `sg-journey-runs`, `sg-retry-confirm` and `sg-journey-dlq`.
@@ -65,4 +65,4 @@ The backend, PLG scanner, 3-state auditor, billing webhooks, agency status pages
 
 Also done: the SEO tool pages, CI, scheduled dispatch, the Monday digest, data retention and the CMP canary (phases 1 and 3).
 
-Still to build: the authenticated dashboard (Phase 4). See [docs/ROADMAP.md](docs/ROADMAP.md).
+The authenticated dashboard is also done (Phase 4a): sign-in, fleet, domains, incidents, settings and billing. Still to build: the journey builder (Phase 4b). See [docs/ROADMAP.md](docs/ROADMAP.md).
