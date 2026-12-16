@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { CreditCard, LayoutGrid, LogOut, Settings, ShieldAlert, ScanSearch } from "lucide-react";
+import { CreditCard, LayoutGrid, LogOut, Settings, ShieldAlert, ScanSearch, Users } from "lucide-react";
 import { LogoMark } from "./ui";
 
 const MAIN = [
@@ -10,6 +10,7 @@ const MAIN = [
   { href: "/dashboard/incidents", label: "Incidents", icon: ShieldAlert },
 ];
 const ACCOUNT = [
+  { href: "/dashboard/team", label: "Team", icon: Users },
   { href: "/dashboard/billing", label: "Billing", icon: CreditCard },
   { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];

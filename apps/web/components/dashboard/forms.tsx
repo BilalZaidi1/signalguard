@@ -6,6 +6,8 @@ import {
   clearBotAllowlist,
   generateBotAllowlist,
   createWorkspace,
+  removeBrandLogo,
+  uploadBrandLogo,
   generateDeployToken,
   saveSlackWebhook,
   sendTestAlert,
@@ -354,6 +356,50 @@ export function BotProtectionForm(props: { domainId: string; userAgent: string |
         <form action={clearBotAllowlist}>
           <input type="hidden" name="domain_id" value={props.domainId} />
           <button className="text-[13px] font-medium text-status-critical hover:underline">Remove allowlisting</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export function BrandLogoForm({ logoUrl, workspaceName, canEdit }: { logoUrl: string | null; workspaceName: string; canEdit: boolean }) {
+  const [state, action, pending] = useActionState(uploadBrandLogo, initial);
+  const [preview, setPreview] = useState<string | null>(null);
+  const shown = preview ?? logoUrl;
+  return (
+    <div className="space-y-4">
+      <div className="flex min-h-[88px] items-center justify-center rounded-[18px] border border-dashed border-border-hairline bg-subtle px-6 py-5">
+        {shown ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={shown} alt={`${workspaceName} logo`} className="max-h-12 max-w-[220px] object-contain" />
+        ) : (
+          <span className="text-[13px] text-ink-tertiary">No logo yet. Status pages show your workspace name instead.</span>
+        )}
+      </div>
+      {canEdit && (
+        <form action={action} className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              name="logo"
+              type="file"
+              required
+              accept="image/png,image/jpeg,image/webp"
+              aria-label="Logo file"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                setPreview(f ? URL.createObjectURL(f) : null);
+              }}
+              className="min-w-0 flex-1 text-[13px] file:mr-3 file:rounded-full file:border-0 file:bg-surface file:px-4 file:py-2 file:text-[13px] file:font-medium file:text-ink-primary"
+            />
+            <button disabled={pending} className={primaryButton}>{pending ? "Uploading…" : "Upload logo"}</button>
+          </div>
+          <p className="text-[12px] text-ink-tertiary">PNG, JPEG or WebP, up to 512 KB. Wide logos on a transparent background look best, for example 600 × 200.</p>
+          <Feedback state={state} />
+        </form>
+      )}
+      {canEdit && logoUrl && (
+        <form action={removeBrandLogo}>
+          <button className="text-[13px] font-medium text-status-critical hover:underline">Remove logo</button>
         </form>
       )}
     </div>

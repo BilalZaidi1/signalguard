@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isDigestDue, type DigestStats } from "@signalguard/core";
 import { isAuthorizedCronRequest } from "@/lib/cron";
 import { decryptSecret } from "@/lib/crypto";
+import { safeBrandLogoUrl } from "@/lib/brand-logo";
 import { sendDigestEmail, sendDigestSlack } from "@/lib/digest";
 import { getSupabaseServiceClient } from "@/lib/supabase";
 
@@ -13,6 +14,8 @@ const RESEND_GUARD_MS = 6 * 24 * 60 * 60 * 1000;
 interface WorkspaceRow {
   id: string;
   name: string;
+  plan_tier: string;
+  brand_logo_url: string | null;
   digest_timezone: string;
   digest_day_hour: string;
   slack_webhook_url_enc: string | null;
@@ -39,7 +42,7 @@ export async function POST(req: NextRequest) {
 
   const { data, error } = await supabase
     .from("workspaces")
-    .select("id, name, digest_timezone, digest_day_hour, slack_webhook_url_enc, last_digest_sent_at")
+    .select("id, name, plan_tier, brand_logo_url, digest_timezone, digest_day_hour, slack_webhook_url_enc, last_digest_sent_at")
     .neq("plan_tier", "free")
     .eq("billing_status", "active");
   if (error) {
@@ -72,16 +75,18 @@ export async function POST(req: NextRequest) {
     if (stats.domainsMonitored === 0) continue;
 
     const dashboardUrl = `${appUrl}/dashboard`;
+    // The agency logo is part of Agency and Scale branding.
+    const logoUrl = w.plan_tier === "agency" || w.plan_tier === "scale" ? safeBrandLogoUrl(w.brand_logo_url) : null;
     const emails = ((emailRows ?? []) as { email: string }[]).map((r) => r.email);
     let slackOk = false;
     if (w.slack_webhook_url_enc) {
       try {
-        slackOk = await sendDigestSlack(decryptSecret(w.slack_webhook_url_enc), stats, dashboardUrl);
+        slackOk = await sendDigestSlack(decryptSecret(w.slack_webhook_url_enc), stats, dashboardUrl, logoUrl);
       } catch {
         slackOk = false;
       }
     }
-    const emailOk = await sendDigestEmail(emails, stats, dashboardUrl);
+    const emailOk = await sendDigestEmail(emails, stats, dashboardUrl, logoUrl);
 
     if (slackOk || emailOk) {
       await supabase.from("workspaces").update({ last_digest_sent_at: now.toISOString() }).eq("id", w.id);

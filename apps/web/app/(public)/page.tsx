@@ -1,5 +1,4 @@
 import { Ban, BellRing, CheckCheck, EyeOff, GitBranch, Mail, Route, ShieldCheck } from "lucide-react";
-import { PLAN_LIMITS } from "@signalguard/core";
 import { HomepageScanner } from "@/components/audit/HomepageScanner";
 import { ArrowUpRight } from "@/components/dashboard/ui";
 import { ConsentSimulator } from "@/components/motion/ConsentSimulator";
@@ -7,9 +6,9 @@ import { CountUp } from "@/components/motion/CountUp";
 import { Hero3D } from "@/components/motion/Hero3D";
 import { AnimatedHeadline, FadeUp } from "@/components/motion/HeroIntro";
 import { Reveal, RevealGroup, RevealItem } from "@/components/motion/Reveal";
-import { TiltCard } from "@/components/motion/TiltCard";
 import { Section, SectionHeading } from "@/components/site/Section";
 import { SiteFooter } from "@/components/site/SiteFooter";
+import { PricingPlans } from "@/components/site/PricingPlans";
 import { SiteNav } from "@/components/site/SiteNav";
 import { TOOL_PAGES } from "@/lib/tools";
 
@@ -33,12 +32,6 @@ const FEATURES = [
   { icon: ShieldCheck, title: "Client status pages", body: "Agencies share a branded page showing each client that their tracking and consent are verified." },
   { icon: Mail, title: "Monday digest", body: "One weekly email: funnels checked, runs completed, leaks open and incidents resolved." },
 ];
-
-const PLANS = [
-  { tier: "site", color: "bg-mustard", blurb: "One store, daily checkout monitoring." },
-  { tier: "agency", color: "bg-sky", blurb: "Client fleet, status pages, deploy webhooks.", featured: true },
-  { tier: "scale", color: "bg-violet", blurb: "Large portfolios and frequent schedules." },
-] as const;
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ url?: string }> }) {
   const { url } = await searchParams;
@@ -190,50 +183,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <SectionHeading
             eyebrow="Pricing"
             title="Simple plans, cancel any time"
-            intro="Start with the free audit. Upgrade when you want daily checkout monitoring and alerts."
+            intro="Start with the free audit. Upgrade when you want daily checkout monitoring and alerts. Pay yearly and get two months free."
           />
-          <RevealGroup className="mt-14 grid items-stretch gap-6 md:grid-cols-3">
-            {PLANS.map((plan) => {
-              const p = PLAN_LIMITS[plan.tier];
-              const featured = "featured" in plan && plan.featured;
-              return (
-                <RevealItem key={plan.tier} className="h-full">
-                  <TiltCard className="h-full rounded-[28px]" max={5} glare={false}>
-                    <div className={`relative flex h-full flex-col rounded-[28px] border p-7 ${featured ? "border-forest bg-forest text-white" : "border-border-hairline bg-canvas"}`}>
-                      {featured && <span className="absolute -top-3 left-7 rounded-full bg-mustard px-3 py-1 text-[12px] font-semibold text-ink-primary">Most popular</span>}
-                      <span className={`h-3 w-10 rounded-full ${plan.color}`} />
-                      <p className="mt-5 text-[20px] font-semibold">{p.label}</p>
-                      <p className={`mt-1 text-[15px] ${featured ? "text-white/75" : "text-ink-secondary"}`}>{plan.blurb}</p>
-                      <p className="mt-6 text-[48px] leading-none font-semibold tracking-[-0.03em]">
-                        $<CountUp to={p.priceUsdMonthly} />
-                        <span className={`text-[16px] font-medium ${featured ? "text-white/70" : "text-ink-tertiary"}`}> /month</span>
-                      </p>
-                      <ul className={`mt-7 mb-8 space-y-3 text-[15px] ${featured ? "text-white/85" : "text-ink-secondary"}`}>
-                        {[
-                          `${p.domains} monitored domain${p.domains === 1 ? "" : "s"}`,
-                          `${p.activeJourneys} active checkout journeys`,
-                          "Slack and email alerts, Monday digest",
-                          ...(p.statusPages ? ["Branded client status pages"] : []),
-                          ...(p.deployWebhooks ? ["Re-verify on every deploy"] : []),
-                        ].map((item) => (
-                          <li key={item} className="flex gap-2.5">
-                            <CheckCheck className={`mt-0.5 h-4 w-4 shrink-0 ${featured ? "text-sage" : "text-forest"}`} />
-                            {item}
-                          </li>
-                        ))}
-                      </ul>
-                      <a
-                        href="/login"
-                        className={`mt-auto inline-flex items-center justify-center rounded-full px-5 py-3 text-[15px] font-medium transition-transform hover:scale-[1.03] ${featured ? "bg-white text-forest" : "bg-forest text-white hover:bg-forest-deep"}`}
-                      >
-                        Start with {p.label}
-                      </a>
-                    </div>
-                  </TiltCard>
-                </RevealItem>
-              );
-            })}
-          </RevealGroup>
+          <PricingPlans />
         </Section>
 
         {/* ── Free tools ──────────────────────────────────── */}

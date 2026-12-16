@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { safeNextPath } from "@/lib/next-path";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const code = searchParams.get("code");
-  const nextParam = searchParams.get("next") ?? "/dashboard";
-  const next = nextParam.startsWith("/dashboard") && !nextParam.startsWith("//") ? nextParam : "/dashboard";
+  const next = safeNextPath(searchParams.get("next"));
 
   if (code) {
     const supabase = await createSupabaseServerClient();

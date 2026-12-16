@@ -232,6 +232,9 @@ const SEVERITY: Record<string, string> = {
   transient_recovered: "bg-status-healthy-bg text-status-healthy",
   error: "bg-status-warning-bg text-status-warning",
   confirming: "bg-status-warning-bg text-status-warning",
+  owner: "bg-forest text-white",
+  admin: "bg-sky/15 text-sky",
+  member: "bg-subtle text-ink-secondary",
 };
 
 const BADGE_LABELS: Record<string, string> = {

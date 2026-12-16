@@ -1,45 +1,13 @@
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
+import { safeBrandLogoUrl } from "@/lib/brand-logo";
 import { verifyStatusAccessCookie } from "@/lib/crypto";
 import { getSupabaseServiceClient } from "@/lib/supabase";
 import { StatusPill } from "@/components/audit/StatusPill";
 import { StatusPasscodeGate } from "@/components/status/StatusPasscodeGate";
-import {
-  TelemetrySparkbar,
-  type DailyUptimeBucket,
-} from "@/components/status/TelemetrySparkbar";
-
-function build30DayBuckets(
-  runs: Array<{ status: string; created_at: string }>
-): DailyUptimeBucket[] {
-  const buckets: DailyUptimeBucket[] = [];
-  const today = new Date();
-
-  for (let offset = 29; offset >= 0; offset--) {
-    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - offset));
-    const dateKey = d.toISOString().slice(0, 10);
-    const dayRuns = runs.filter((r) => r.created_at.startsWith(dateKey));
-
-    if (dayRuns.length === 0) {
-      buckets.push({ date: dateKey, status: "unmonitored", runs_passed: 0, runs_total: 0 });
-      continue;
-    }
-
-    const passed = dayRuns.filter((r) => r.status === "passed").length;
-    const hasFailed = dayRuns.some((r) => r.status === "failed");
-    const hasWarning = dayRuns.some(
-      (r) => r.status === "warning" || r.status === "blocked_oos" || r.status === "waf_blocked"
-    );
-
-    buckets.push({
-      date: dateKey,
-      status: hasFailed ? "failed" : hasWarning ? "warning" : "passed",
-      runs_passed: passed,
-      runs_total: dayRuns.length,
-    });
-  }
-  return buckets;
-}
+import { buildDailyHealth, summarizeHealth, type DailyHealthRow } from "@signalguard/core";
+import { HealthLegend, HealthStrip } from "@/components/charts/HealthStrip";
+import { summarizeHealthLine } from "@/lib/health-format";
 
 export default async function BrandedClientStatusPage({
   params,
@@ -58,6 +26,7 @@ export default async function BrandedClientStatusPage({
   if (!ws || (ws.plan_tier !== "agency" && ws.plan_tier !== "scale")) {
     notFound();
   }
+  const logoUrl = safeBrandLogoUrl(ws.brand_logo_url);
 
   // Strictly project non-sensitive columns only (FSD FS-07.2)
   const { data: domain } = await supabase
@@ -81,25 +50,22 @@ export default async function BrandedClientStatusPage({
           workspaceSlug={workspace_slug}
           clientSlug={client_slug}
           agencyName={ws.name}
-          brandLogoUrl={ws.brand_logo_url}
+          brandLogoUrl={logoUrl}
         />
       );
     }
   }
 
-  const since30d = new Date(Date.now() - 30 * 24 * 3600_000).toISOString();
-  const [{ data: journeys }, { data: runs }] = await Promise.all([
+  const [{ data: journeys }, { data: healthRows }] = await Promise.all([
     supabase
       .from("journeys")
       .select("id, name, proxy_region")
       .eq("domain_id", domain.id)
       .eq("is_active", true),
-    supabase
-      .from("audit_runs")
-      .select("journey_id, status, created_at")
-      .eq("domain_id", domain.id)
-      .gte("created_at", since30d),
+    supabase.rpc("domain_daily_health", { p_domain_id: domain.id, p_days: 30 }),
   ]);
+  const rows = (healthRows ?? []) as DailyHealthRow[];
+  const domainSummary = summarizeHealth(buildDailyHealth(rows, { days: 30 }));
 
   const allPassed = (domain.last_health_score ?? 100) >= 90;
 
@@ -108,8 +74,9 @@ export default async function BrandedClientStatusPage({
       <div className="mx-auto w-full max-w-[920px] px-4 py-10 sm:px-6">
         <header className="flex items-center justify-between border-b border-border-hairline pb-6">
           <div>
-            {ws.brand_logo_url ? (
-              <img src={ws.brand_logo_url} alt={ws.name} className="max-h-10 object-contain" />
+            {logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={logoUrl} alt={ws.name} className="max-h-10 max-w-[220px] object-contain" />
             ) : (
               <span className="text-[16px] font-semibold text-ink-primary">{ws.name}</span>
             )}
@@ -133,17 +100,19 @@ export default async function BrandedClientStatusPage({
             </div>
             <StatusPill variant={allPassed ? "HEALTHY" : "WARNING"} />
           </div>
-          {domain.last_verified_at && (
-            <div className="mt-4 border-t border-border-hairline pt-3 font-mono text-[12px] text-ink-tertiary">
-              Last verified UTC: {new Date(domain.last_verified_at).toUTCString()}
-            </div>
-          )}
+          <div className="mt-4 flex flex-wrap justify-between gap-2 border-t border-border-hairline pt-3 text-[13px]">
+            <span className="text-ink-secondary">
+              Last 30 days: <span className="font-semibold text-ink-primary">{summarizeHealthLine(domainSummary)}</span>
+            </span>
+            {domain.last_verified_at && (
+              <span className="font-mono text-[12px] text-ink-tertiary">Last verified {new Date(domain.last_verified_at).toUTCString()}</span>
+            )}
+          </div>
         </section>
 
         <section className="mt-6 space-y-4">
           {(journeys ?? []).map((j) => {
-            const jRuns = (runs ?? []).filter((r) => r.journey_id === j.id);
-            const buckets = build30DayBuckets(jRuns);
+            const buckets = buildDailyHealth(rows, { days: 30, journeyId: j.id });
             return (
               <div
                 key={j.id}
@@ -155,14 +124,15 @@ export default async function BrandedClientStatusPage({
                     30-Day History · {j.proxy_region}
                   </span>
                 </div>
-                <TelemetrySparkbar days={buckets} />
-                <div className="mt-2 flex justify-between font-mono text-[11px] text-ink-tertiary">
-                  <span>30 days ago</span>
-                  <span>Today</span>
-                </div>
+                <HealthStrip buckets={buckets} label={`${j.name}: daily health over the last 30 days`} size="sm" showLegend={false} />
               </div>
             );
           })}
+          {(journeys ?? []).length > 0 && (
+            <div className="px-1">
+              <HealthLegend />
+            </div>
+          )}
         </section>
       </div>
 

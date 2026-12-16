@@ -3,19 +3,39 @@ export type PlanTier = "free" | "site" | "agency" | "scale";
 export interface PlanLimits {
   label: string;
   priceUsdMonthly: number;
+  /** Billed once a year: 10 months' price, so two months free. */
+  priceUsdAnnual: number;
   domains: number;
   activeJourneys: number;
+  /** Workspace members, owner included. */
+  seats: number;
   deployWebhooks: boolean;
+  /** Client status pages and the agency logo on them and in the digest. */
   statusPages: boolean;
 }
 
-/** Must stay in sync with public.plan_limit() in supabase/migrations/0003_dashboard_security.sql. */
+/** Must stay in sync with public.plan_limit() in supabase/migrations/0007_teams_branding_trends.sql. */
 export const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
-  free: { label: "Free", priceUsdMonthly: 0, domains: 0, activeJourneys: 0, deployWebhooks: false, statusPages: false },
-  site: { label: "Site", priceUsdMonthly: 39, domains: 1, activeJourneys: 3, deployWebhooks: false, statusPages: false },
-  agency: { label: "Agency", priceUsdMonthly: 99, domains: 10, activeJourneys: 30, deployWebhooks: true, statusPages: true },
-  scale: { label: "Scale", priceUsdMonthly: 199, domains: 30, activeJourneys: 100, deployWebhooks: true, statusPages: true },
+  free: { label: "Free", priceUsdMonthly: 0, priceUsdAnnual: 0, domains: 0, activeJourneys: 0, seats: 1, deployWebhooks: false, statusPages: false },
+  site: { label: "Site", priceUsdMonthly: 39, priceUsdAnnual: 390, domains: 1, activeJourneys: 3, seats: 1, deployWebhooks: false, statusPages: false },
+  agency: { label: "Agency", priceUsdMonthly: 99, priceUsdAnnual: 990, domains: 10, activeJourneys: 30, seats: 5, deployWebhooks: true, statusPages: true },
+  scale: { label: "Scale", priceUsdMonthly: 199, priceUsdAnnual: 1990, domains: 30, activeJourneys: 100, seats: 15, deployWebhooks: true, statusPages: true },
 };
+
+export type WorkspaceRole = "owner" | "admin" | "member";
+
+export const ROLE_LABELS: Record<WorkspaceRole, string> = { owner: "Owner", admin: "Admin", member: "Member" };
+
+export const ROLE_DESCRIPTIONS: Record<WorkspaceRole, string> = {
+  owner: "Everything, including billing.",
+  admin: "Settings, alerts, branding and the team. No billing.",
+  member: "Domains, journeys, incidents and status pages.",
+};
+
+/** Owners and admins manage settings, alerts, branding and the team. */
+export function canManageWorkspace(role: WorkspaceRole | null | undefined): boolean {
+  return role === "owner" || role === "admin";
+}
 
 /** Normalise user input like "https://Shop.Example.com/path" to "shop.example.com". Returns null if invalid. */
 export function normalizeHostname(input: string): string | null {

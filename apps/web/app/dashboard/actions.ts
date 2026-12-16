@@ -15,9 +15,11 @@ import {
   urlBelongsToDomain,
 } from "@signalguard/core";
 import { dispatchSlackWebhook } from "@/lib/alerts";
+import { BRAND_LOGO_BUCKET, BRAND_LOGO_MAX_BYTES, brandLogoPath, sniffLogoType } from "@/lib/brand-logo";
 import { decryptSecret, encryptSecret, generateDeployWebhookToken, hashStatusPasscode } from "@/lib/crypto";
 import { emailShell, isEmailConfigured, sendEmail } from "@/lib/email";
-import { createPaddlePortalUrl } from "@/lib/paddle";
+import { changeSubscriptionPrice, checkoutPriceIds, createPaddlePortalUrl, tierForPriceId } from "@/lib/paddle";
+import { INTERVAL_LABELS, type BillingInterval } from "@/lib/plan-features";
 import { enforcePublicIpRateLimit } from "@/lib/security";
 import { startJourneyRuns } from "@/lib/journey-runs";
 import { getSupabaseServiceClient } from "@/lib/supabase";
@@ -97,6 +99,7 @@ export async function addDomain(_: ActionState, formData: FormData): Promise<Act
 
 export async function deleteDomain(formData: FormData) {
   const ctx = await getWorkspaceContext();
+  if (!ctx.canManage) throw new Error("Only owners and admins can delete a domain.");
   await ctx.supabase.from("domains").delete().eq("id", String(formData.get("domain_id"))).eq("workspace_id", ctx.workspace.id);
   revalidatePath("/dashboard");
   redirect("/dashboard");
@@ -137,6 +140,7 @@ const DIGEST_DAY_HOUR = /^(SUN|MON|TUE|WED|THU|FRI|SAT)_(0\d|1\d|2[0-3])$/;
 
 export async function updateWorkspaceSettings(_: ActionState, formData: FormData): Promise<ActionState> {
   const ctx = await getWorkspaceContext();
+  if (!ctx.canManage) return { ok: false, message: "Only owners and admins can change settings." };
   const name = String(formData.get("name") ?? "").trim();
   const timezone = String(formData.get("digest_timezone") ?? "UTC");
   const dayHour = String(formData.get("digest_day_hour") ?? "MON_08");
@@ -151,14 +155,14 @@ export async function updateWorkspaceSettings(_: ActionState, formData: FormData
     .from("workspaces")
     .update({ name, digest_timezone: timezone, digest_day_hour: dayHour, updated_at: new Date().toISOString() })
     .eq("id", ctx.workspace.id);
-  if (error) return { ok: false, message: "Only the workspace owner can change settings." };
+  if (error) return { ok: false, message: "Could not save the settings." };
   revalidatePath("/dashboard", "layout");
   return { ok: true, message: "Settings saved." };
 }
 
 export async function saveSlackWebhook(_: ActionState, formData: FormData): Promise<ActionState> {
   const ctx = await getWorkspaceContext();
-  if (!ctx.isOwner) return { ok: false, message: "Only the workspace owner can change alert destinations." };
+  if (!ctx.canManage) return { ok: false, message: "Only owners and admins can change alert destinations." };
   const url = String(formData.get("slack_webhook_url") ?? "").trim();
   if (url && !/^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+$/.test(url)) {
     return { ok: false, message: "Paste a Slack incoming webhook URL (https://hooks.slack.com/services/…)." };
@@ -380,7 +384,7 @@ export async function runJourneyNow(_: ActionState, formData: FormData): Promise
 
 export async function setEmailAlerts(_: ActionState, formData: FormData): Promise<ActionState> {
   const ctx = await getWorkspaceContext();
-  if (!ctx.isOwner) return { ok: false, message: "Only the workspace owner can change alert settings." };
+  if (!ctx.canManage) return { ok: false, message: "Only owners and admins can change alert settings." };
   const enabled = formData.get("email_alerts_enabled") === "on";
   const { error } = await ctx.supabase
     .from("workspaces")
@@ -459,6 +463,44 @@ export async function openBillingPortal() {
   redirect(url);
 }
 
+/**
+ * Moves the workspace's existing Paddle subscription to another plan or billing period.
+ * Subscribers never get a second checkout: that would bill them for two subscriptions.
+ */
+export async function changePlan(_: ActionState, formData: FormData): Promise<ActionState> {
+  const ctx = await getWorkspaceContext();
+  if (!ctx.isOwner) return { ok: false, message: "Only the workspace owner can change the plan." };
+
+  const priceId = String(formData.get("price_id") ?? "");
+  const offered = Object.values(checkoutPriceIds()).flatMap((prices) => Object.entries(prices) as [BillingInterval, string | undefined][]);
+  const interval = offered.find(([, id]) => id && id === priceId)?.[0];
+  const tier = tierForPriceId(priceId);
+  if (!interval || !tier) return { ok: false, message: "That plan isn't available." };
+
+  const { data } = await getSupabaseServiceClient()
+    .from("workspaces")
+    .select("paddle_subscription_id, billing_status, plan_tier, billing_interval")
+    .eq("id", ctx.workspace.id)
+    .single();
+  if (!data?.paddle_subscription_id || data.billing_status === "canceled" || data.billing_status === "paused") {
+    return { ok: false, message: "There's no active subscription to change. Choose a plan to subscribe." };
+  }
+  if (data.billing_status === "past_due") {
+    return { ok: false, message: "Your last payment failed. Update your card under Manage subscription first." };
+  }
+  if (data.plan_tier === tier && (data.billing_interval ?? "month") === interval) {
+    return { ok: false, message: "You're already on this plan." };
+  }
+
+  const limit = await enforcePublicIpRateLimit(`plan-change:${ctx.workspace.id}`, 10);
+  if (!limit.allowed) return { ok: false, message: "Too many plan changes in an hour. Try again later." };
+
+  const result = await changeSubscriptionPrice(data.paddle_subscription_id, priceId);
+  if (!result.ok) return result;
+  revalidatePath("/dashboard/billing");
+  return { ok: true, message: `Switching to ${PLAN_LIMITS[tier].label}, billed ${INTERVAL_LABELS[interval]}. Paddle confirms it within a minute.` };
+}
+
 /* ---------- Bot protection: allowlisting values per domain ---------- */
 
 export async function generateBotAllowlist(_: ActionState, formData: FormData): Promise<ActionState> {
@@ -486,4 +528,49 @@ export async function clearBotAllowlist(formData: FormData) {
     .update({ custom_user_agent: null, custom_header_key: null, custom_header_val_enc: null })
     .eq("id", domain.id);
   revalidatePath(`/dashboard/domains/${domain.id}`);
+}
+
+/* ---------- Agency logo ---------- */
+
+export async function uploadBrandLogo(_: ActionState, formData: FormData): Promise<ActionState> {
+  const ctx = await getWorkspaceContext();
+  if (!ctx.canManage) return { ok: false, message: "Only owners and admins can change the logo." };
+  if (!PLAN_LIMITS[ctx.workspace.plan_tier].statusPages) return { ok: false, message: "Your logo on status pages and digests is on the Agency and Scale plans." };
+  const file = formData.get("logo");
+  if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose an image file." };
+  if (file.size > BRAND_LOGO_MAX_BYTES) return { ok: false, message: "Upload a logo under 512 KB." };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const type = sniffLogoType(bytes);
+  if (!type) return { ok: false, message: "Upload a PNG, JPEG or WebP image." };
+
+  const service = getSupabaseServiceClient();
+  const path = `${ctx.workspace.id}/${randomBytes(8).toString("hex")}.${type.ext}`;
+  const { error: uploadError } = await service.storage
+    .from(BRAND_LOGO_BUCKET)
+    .upload(path, bytes, { contentType: type.contentType, cacheControl: "31536000", upsert: false });
+  if (uploadError) return { ok: false, message: "The logo couldn't be uploaded. Try again." };
+
+  const url = service.storage.from(BRAND_LOGO_BUCKET).getPublicUrl(path).data.publicUrl;
+  const { error } = await service
+    .from("workspaces")
+    .update({ brand_logo_url: url, updated_at: new Date().toISOString() })
+    .eq("id", ctx.workspace.id);
+  if (error) {
+    await service.storage.from(BRAND_LOGO_BUCKET).remove([path]);
+    return { ok: false, message: "Could not save the logo." };
+  }
+  const oldPath = brandLogoPath(ctx.workspace.brand_logo_url);
+  if (oldPath && oldPath !== path) await service.storage.from(BRAND_LOGO_BUCKET).remove([oldPath]);
+  revalidatePath("/dashboard", "layout");
+  return { ok: true, message: "Logo updated. It now shows on your client status pages and in the weekly digest." };
+}
+
+export async function removeBrandLogo() {
+  const ctx = await getWorkspaceContext();
+  if (!ctx.canManage) throw new Error("Only owners and admins can change the logo.");
+  const service = getSupabaseServiceClient();
+  await service.from("workspaces").update({ brand_logo_url: null, updated_at: new Date().toISOString() }).eq("id", ctx.workspace.id);
+  const oldPath = brandLogoPath(ctx.workspace.brand_logo_url);
+  if (oldPath) await service.storage.from(BRAND_LOGO_BUCKET).remove([oldPath]);
+  revalidatePath("/dashboard", "layout");
 }

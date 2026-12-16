@@ -2,6 +2,7 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 
 type CookieToSet = { name: string; value: string; options: CookieOptions };
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNextPath } from "@/lib/next-path";
 
 const ADD_DOMAIN_COOKIE = "sg_add_domain";
 
@@ -47,14 +48,11 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(login);
   }
   if (user && pathname === "/login") {
-    const dash = request.nextUrl.clone();
-    dash.pathname = "/dashboard";
-    dash.search = "";
-    return NextResponse.redirect(dash);
+    return NextResponse.redirect(new URL(safeNextPath(request.nextUrl.searchParams.get("next")), request.url));
   }
   return response;
 }
 
 export const config = {
-  matcher: ["/", "/dashboard/:path*", "/onboarding", "/login"],
+  matcher: ["/", "/dashboard/:path*", "/onboarding", "/login", "/invite/:path*"],
 };

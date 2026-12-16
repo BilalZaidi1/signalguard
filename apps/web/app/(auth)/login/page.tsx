@@ -2,12 +2,10 @@ import type { Metadata } from "next";
 import { LoginForm } from "@/components/auth/LoginForm";
 import { Hero } from "@/components/dashboard/ui";
 import { SiteNav } from "@/components/site/SiteNav";
+import { safeNextPath } from "@/lib/next-path";
 
 export const metadata: Metadata = { title: "Sign in — SignalGuard", robots: { index: false } };
 
-function safeNext(next: string | undefined): string {
-  return next && next.startsWith("/dashboard") && !next.startsWith("//") ? next : "/dashboard";
-}
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
   const { next, error } = await searchParams;
@@ -28,7 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
                   That sign-in link is invalid or expired. Request a new one.
                 </p>
               )}
-              <LoginForm next={safeNext(next)} />
+              <LoginForm next={safeNextPath(next)} />
             </div>
           </div>
         </div>

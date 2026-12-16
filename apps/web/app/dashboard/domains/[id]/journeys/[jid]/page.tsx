@@ -16,6 +16,9 @@ import {
   type CheckLike,
 } from "@/lib/format";
 import { getWorkspaceContext } from "@/lib/workspace";
+import { buildDailyHealth, summarizeHealth, type DailyHealthRow } from "@signalguard/core";
+import { HealthStrip } from "@/components/charts/HealthStrip";
+import { summarizeHealthLine } from "@/lib/health-format";
 
 export const metadata: Metadata = { title: "Journey · SignalGuard" };
 
@@ -43,7 +46,7 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
   if (!journey) notFound();
   const domain = journey.domains as unknown as { id: string; hostname: string; is_paused_by_plan: boolean };
 
-  const [{ data: runs }, { data: incidents }] = await Promise.all([
+  const [{ data: runs }, { data: incidents }, { data: healthRows }] = await Promise.all([
     supabase
       .from("audit_runs")
       .select("id, run_type, status, awaiting_confirmation, health_score, duration_ms, findings_json, created_at")
@@ -56,7 +59,10 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
       .eq("journey_id", journey.id)
       .neq("status", "resolved")
       .order("created_at", { ascending: false }),
+    supabase.rpc("domain_daily_health", { p_domain_id: domain.id, p_days: 30 }),
   ]);
+  const trend = buildDailyHealth((healthRows ?? []) as DailyHealthRow[], { days: 30, journeyId: journey.id });
+  const trendSummary = summarizeHealth(trend);
 
   const steps = ((journey.steps_json ?? []) as StepRow[]).slice().sort((a, b) => a.order - b.order);
   const checks = (journey.baseline_assertions ?? []) as CheckLike[];
@@ -130,6 +136,11 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
               </ul>
             </Panel>
           )}
+
+          <Card title="Last 30 days">
+            <p className="mb-4 text-[14px] font-semibold text-ink-primary">{summarizeHealthLine(trendSummary)}</p>
+            <HealthStrip buckets={trend} label={`${journey.name}: daily health over the last 30 days`} />
+          </Card>
 
           <Card title="Recent runs">
             {(runs ?? []).length === 0 ? (

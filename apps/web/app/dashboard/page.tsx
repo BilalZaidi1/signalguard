@@ -51,9 +51,9 @@ function firstName(workspaceName: string, email: string | undefined) {
   return local ? local.charAt(0).toUpperCase() + local.slice(1) : workspaceName;
 }
 
-export default async function FleetPage({ searchParams }: { searchParams: Promise<{ add?: string }> }) {
+export default async function FleetPage({ searchParams }: { searchParams: Promise<{ add?: string; joined?: string }> }) {
   const { supabase, user, workspace } = await getWorkspaceContext();
-  const { add } = await searchParams;
+  const { add, joined } = await searchParams;
   const pendingHost = normalizeHostname(add ?? (await cookies()).get("sg_add_domain")?.value ?? "") ?? undefined;
   const plan = PLAN_LIMITS[workspace.plan_tier];
   const tz = workspace.digest_timezone || "UTC";
@@ -153,6 +153,11 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
 
   return (
     <div>
+      {joined && (
+        <p role="status" className="mb-3 rounded-[16px] bg-status-healthy-bg px-4 py-3 text-[14px] text-status-healthy">
+          You joined {workspace.name}. Its domains, journeys and incidents are below.
+        </p>
+      )}
       <PageHeader eyebrow="Welcome back," title={firstName(workspace.name, user.email)} />
 
       <Sheet>

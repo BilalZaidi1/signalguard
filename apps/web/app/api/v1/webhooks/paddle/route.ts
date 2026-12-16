@@ -1,27 +1,12 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { PLAN_LIMITS, type PlanTier } from "@signalguard/core";
 import { constantTimeEqualStrings } from "@/lib/crypto";
+import { tierForPriceId } from "@/lib/paddle";
 import { getSupabaseServiceClient } from "@/lib/supabase";
 
-type PlanTier = "free" | "site" | "agency" | "scale";
-
-const TIER_DOMAIN_LIMITS: Record<PlanTier, number> = {
-  free: 0,
-  site: 1,
-  agency: 10,
-  scale: 30,
-};
-
-function mapPaddlePriceIdToTier(priceId: string | undefined): PlanTier {
-  if (!priceId) return "free";
-  const scaleIds = (process.env.PADDLE_PRICE_IDS_SCALE || "").split(",");
-  const agencyIds = (process.env.PADDLE_PRICE_IDS_AGENCY || "").split(",");
-  const siteIds = (process.env.PADDLE_PRICE_IDS_SITE || "").split(",");
-
-  if (scaleIds.includes(priceId)) return "scale";
-  if (agencyIds.includes(priceId)) return "agency";
-  if (siteIds.includes(priceId)) return "site";
-  return "free";
+function billingInterval(value: string | undefined): "month" | "year" | null {
+  return value === "month" || value === "year" ? value : null;
 }
 
 function verifyPaddleSignature(rawBody: string, headerValue: string | null): boolean {
@@ -52,7 +37,7 @@ function verifyPaddleSignature(rawBody: string, headerValue: string | null): boo
 
 async function applyDomainEntitlementSoftLock(workspaceId: string, newTier: PlanTier) {
   const supabase = getSupabaseServiceClient();
-  const limit = TIER_DOMAIN_LIMITS[newTier];
+  const limit = PLAN_LIMITS[newTier].domains;
 
   const { data: domains } = await supabase
     .from("domains")
@@ -106,7 +91,8 @@ interface PaddleEvent {
     customer_id?: string;
     status?: string;
     custom_data?: { workspace_id?: string };
-    items?: Array<{ price?: { id?: string } }>;
+    billing_cycle?: { interval?: string; frequency?: number };
+    items?: Array<{ price?: { id?: string; billing_cycle?: { interval?: string } } }>;
   };
 }
 
@@ -175,19 +161,53 @@ export async function POST(req: NextRequest) {
   }
 
   const primaryPriceId = event.data.items?.[0]?.price?.id;
-  const resolvedTier = mapPaddlePriceIdToTier(primaryPriceId);
+  const interval = billingInterval(event.data.billing_cycle?.interval ?? event.data.items?.[0]?.price?.billing_cycle?.interval);
+  const status = event.data.status;
+
+  const cancelOrPause = async (billingStatus: "canceled" | "paused") => {
+    await supabase
+      .from("workspaces")
+      .update({
+        plan_tier: "free",
+        billing_status: billingStatus,
+        billing_interval: null,
+        past_due_since: null,
+        billing_updated_at: event.occurred_at,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", workspace.id);
+    await applyDomainEntitlementSoftLock(workspace.id, "free");
+  };
 
   // 4. Lifecycle transitions
   switch (event.event_type) {
     case "subscription.created":
     case "subscription.activated":
     case "subscription.updated": {
+      // An update can carry the end state itself; the matching canceled/paused event may arrive later or not at all.
+      if (status === "canceled" || status === "paused") {
+        await cancelOrPause(status);
+        break;
+      }
+
+      const resolvedTier = tierForPriceId(primaryPriceId);
+      if (!resolvedTier) {
+        // Never downgrade a paying customer because a price is missing from PADDLE_PRICE_IDS_*.
+        // Forget the event and answer 503 so Paddle retries it once the configuration is fixed.
+        console.error("[paddle] unknown price on subscription event", { event_id: event.event_id, price_id: primaryPriceId });
+        await supabase.from("paddle_events_processed").delete().eq("event_id", event.event_id);
+        return NextResponse.json({ error: "Unknown price" }, { status: 503 });
+      }
+
+      // Paddle keeps sending subscription.updated during dunning: keep the failed-payment clock running.
+      const pastDue = status === "past_due";
       await supabase
         .from("workspaces")
         .update({
           plan_tier: resolvedTier,
-          billing_status: "active",
-          past_due_since: null,
+          billing_status: pastDue ? "past_due" : "active",
+          past_due_since: pastDue ? (workspace.past_due_since ?? event.occurred_at) : null,
+          billing_interval: interval,
           paddle_customer_id: customerId ?? undefined,
           paddle_subscription_id: subId ?? undefined,
           billing_updated_at: event.occurred_at,
@@ -214,18 +234,7 @@ export async function POST(req: NextRequest) {
 
     case "subscription.canceled":
     case "subscription.paused": {
-      await supabase
-        .from("workspaces")
-        .update({
-          plan_tier: "free",
-          billing_status: event.event_type === "subscription.paused" ? "paused" : "canceled",
-          past_due_since: null,
-          billing_updated_at: event.occurred_at,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", workspace.id);
-
-      await applyDomainEntitlementSoftLock(workspace.id, "free");
+      await cancelOrPause(event.event_type === "subscription.paused" ? "paused" : "canceled");
       break;
     }
 

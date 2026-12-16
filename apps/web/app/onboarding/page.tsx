@@ -1,15 +1,19 @@
 import { redirect } from "next/navigation";
+import { declineInvite } from "@/app/dashboard/team-actions";
 import { OnboardingForm } from "@/components/dashboard/forms";
+import { JoinWorkspaceButton } from "@/components/dashboard/team";
 import { Hero } from "@/components/dashboard/ui";
 import { SiteNav } from "@/components/site/SiteNav";
+import { pendingInvitesForEmail } from "@/lib/invites";
 import { requireUser } from "@/lib/workspace";
 
 export const metadata = { title: "Create your workspace — SignalGuard", robots: { index: false } };
 
 export default async function OnboardingPage() {
-  const { supabase } = await requireUser();
+  const { supabase, user } = await requireUser();
   const { count } = await supabase.from("workspaces").select("id", { count: "exact", head: true });
   if ((count ?? 0) > 0) redirect("/dashboard");
+  const invites = await pendingInvitesForEmail(user.email);
 
   return (
     <div className="min-h-screen pb-12">
@@ -25,6 +29,28 @@ export default async function OnboardingPage() {
               </p>
             </Hero>
             <div className="flex flex-col justify-center p-2 sm:p-4">
+              {invites.length > 0 && (
+                <div className="mb-3 rounded-[22px] bg-surface p-6">
+                  <h2 className="text-[16px] font-semibold text-ink-primary">You've been invited</h2>
+                  <ul className="mt-3 space-y-3">
+                    {invites.map((i) => (
+                      <li key={i.id} className="rounded-[16px] bg-subtle p-4">
+                        <p className="text-[14px] text-ink-primary">
+                          Join <span className="font-semibold">{i.workspace_name}</span> as {i.role === "admin" ? "an admin" : "a member"}.
+                        </p>
+                        <div className="mt-3 flex flex-wrap items-start gap-2">
+                          <JoinWorkspaceButton inviteId={i.id} label={`Join ${i.workspace_name}`} />
+                          <form action={declineInvite}>
+                            <input type="hidden" name="invite_id" value={i.id} />
+                            <button className="px-3 py-2.5 text-[13px] font-medium text-ink-secondary hover:text-ink-primary">Decline</button>
+                          </form>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-4 text-[13px] text-ink-tertiary">Or create your own workspace below.</p>
+                </div>
+              )}
               <div className="rounded-[22px] bg-surface p-6">
                 <OnboardingForm />
               </div>

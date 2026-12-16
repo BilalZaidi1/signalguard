@@ -38,7 +38,7 @@ pnpm --filter @signalguard/web dev
 ## Deployment order
 
 1. **Supabase**
-   - Apply the migrations in order, `0001` to `0006` in `supabase/migrations/`. Migration `0002` needs the `pg_cron` and `pg_net` extensions.
+   - Apply the migrations in order, `0001` to `0007` in `supabase/migrations/`. Migration `0002` needs the `pg_cron` and `pg_net` extensions. Migration `0007` adds team roles, invites and seat limits, the daily health function behind the 30-day trends, and the public `brand-logos` Storage bucket (512 KB, PNG/JPEG/WebP) that only server code writes to.
    - Before applying `0002`, add two Vault secrets: `sg_app_url` (for example `https://signalguard.dev`) and `sg_cron_secret` (the same value as `CRON_SECRET` in Vercel).
    - Configure Google OAuth and Magic Link. Set the Site URL to the app URL and add `<app-url>/auth/callback` to the allowed redirect URLs.
    - For real customers, point Auth → SMTP at Resend: Supabase's built-in mailer only sends a few emails an hour, and only to your own team.
@@ -50,7 +50,21 @@ pnpm --filter @signalguard/web dev
 3. **Vercel** (`apps/web`): set every variable in `apps/web/.env.example`, including `AUDITOR_WORKER_URL` (the deployed Worker URL, used for signed calibration and site-scan calls), `INTERNAL_CALLBACK_SECRET` (same value as the Worker's), `CRON_SECRET`, `CF_ACCOUNT_ID`, `CF_JOURNEY_QUEUE_ID`, `CF_QUEUES_API_TOKEN` and `DATA_ENCRYPTION_KEY`. Then deploy.
    - **Email:** `RESEND_API_KEY` and `EMAIL_FROM` (an address on a domain verified in Resend). Without them, alerts and digests go to Slack only, and Settings says so.
    - **Legal pages:** `NEXT_PUBLIC_LEGAL_ENTITY` (the business name shown on Terms, Privacy and Refunds) and `NEXT_PUBLIC_SUPPORT_EMAIL`.
-4. **Paddle**: create the Site ($39), Agency ($99) and Scale ($199) prices, point the webhook to `/api/v1/webhooks/paddle`, and set the default payment link to `<app-url>/dashboard/billing`. Add a server-side `PADDLE_API_KEY` so **Manage subscription** can open Paddle's customer portal; `NEXT_PUBLIC_PADDLE_ENV=sandbox` makes it use the sandbox API.
+4. **Paddle**: create monthly prices for Site ($39), Agency ($99) and Scale ($199) and annual prices at ten times monthly ($390, $990, $1,990), point the webhook to `/api/v1/webhooks/paddle`, and set the default payment link to `<app-url>/dashboard/billing`.
+   - Put the six checkout prices in `NEXT_PUBLIC_PADDLE_PRICE_*` and `NEXT_PUBLIC_PADDLE_PRICE_*_ANNUAL`, and list both of a plan's prices, comma-separated, in its `PADDLE_PRICE_IDS_*`.
+   - Add a server-side `PADDLE_API_KEY`. It lets **Manage subscription** open Paddle's customer portal and lets subscribers switch plan or billing period in place (Paddle prorates the difference). Without it, subscribers see that plan changes aren't available, and never a second checkout. `NEXT_PUBLIC_PADDLE_ENV=sandbox` makes it use the sandbox API.
+
+## Teams
+
+Owners and admins invite people from **Team**. Each invite is a single-use link that lasts 7 days and only works for the invited email address; it is also emailed when Resend is configured. Roles:
+
+| Role | Can |
+| --- | --- |
+| Owner | Everything, including billing and transferring ownership |
+| Admin | Settings, alerts, logo, the team and deleting domains; no billing |
+| Member | Domains, journeys, incidents and status pages |
+
+Seats (members plus open invites) are 1 on Free and Site, 5 on Agency and 15 on Scale, enforced in the database. After a downgrade nobody is removed, but no one new can join until the team is within the limit.
 
 ## AI provider
 
@@ -73,10 +87,13 @@ The AI steps (turning plain-English journey steps into selectors, self-healing b
 | `sg-past-due-pause` | hourly at :10 | Pauses workspaces that are still `past_due` after 72 hours. |
 | `sg-expire-stuck-runs` | hourly at :20 | Marks runs still queued or running after 3 hours as errors (no browser picked them up) and releases any parent waiting on them. |
 | `sg-retention-purge` | daily at 03:30 | Deletes free audits after 7 days, Site-plan runs after 90 days and Agency/Scale runs after 180 days, plus stale rate-limit and Paddle rows. |
+| `sg-purge-stale-invites` | daily at 03:40 | Deletes team invites that were accepted, revoked or expired more than 30 days ago. |
 | CMP canary (GitHub Actions) | Sundays 04:00 | Checks the cookie-banner selectors against the CMP vendors' own sites. The job fails on real selector drift. |
 
 ## Status
 
 Release 1.1 (launch-ready) is done. Monitoring closes the loop: a failing run is re-checked after 60 seconds, a confirmed failure opens an incident with an AI fix ticket and alerts Slack and email, and the next passing run resolves it. Customers can run a journey on demand, read every run in plain English, edit or delete journeys, send test alerts, manage their subscription in Paddle's portal and allowlist SignalGuard behind bot protection. Terms, Privacy and Refund pages, a getting-started checklist and branded 404/error pages are in place.
 
-Next: Release 1.2 (team invites, agency logo, health trends, annual billing). See [docs/PRODUCT-PLAN.md](docs/PRODUCT-PLAN.md) for the plan and [docs/ROADMAP.md](docs/ROADMAP.md) for the build history.
+Release 1.2 (agency) is done: team invites with owner, admin and member roles and per-plan seats; the agency's logo on client status pages and the Monday digest; a 30-day health trend on every domain, journey and status page; and annual billing, with in-place plan changes for subscribers.
+
+Next: Release 1.3 (product analytics, help center, claimable reports, region labels on scores). See [docs/PRODUCT-PLAN.md](docs/PRODUCT-PLAN.md) for the plan and [docs/ROADMAP.md](docs/ROADMAP.md) for the build history.

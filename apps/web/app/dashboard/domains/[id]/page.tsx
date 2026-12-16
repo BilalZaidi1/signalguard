@@ -1,15 +1,18 @@
 import { notFound } from "next/navigation";
 import { ChevronRight, Clock, Plus, ScanSearch } from "lucide-react";
-import { PLAN_LIMITS } from "@signalguard/core";
+import { PLAN_LIMITS, buildDailyHealth, summarizeHealth, type DailyHealthRow } from "@signalguard/core";
 import { deleteDomain, setJourneyActive } from "@/app/dashboard/actions";
 import { BotProtectionForm, DeployTokenForm, StatusPageForm } from "@/components/dashboard/forms";
+import { ConfirmAction } from "@/components/dashboard/team";
+import { HealthStrip } from "@/components/charts/HealthStrip";
+import { summarizeHealthLine } from "@/lib/health-format";
 import { ArrowUpRight, Badge, Card, EmptyState, Hero, Panel, ProgressBar, Sheet, primaryButton, whiteButton } from "@/components/dashboard/ui";
 import { CATEGORY_LABELS, RUN_TYPE_LABELS, SCHEDULE_LABELS, scoreTone, timeAgo } from "@/lib/format";
 import { getWorkspaceContext } from "@/lib/workspace";
 
 export default async function DomainPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { supabase, workspace } = await getWorkspaceContext();
+  const { supabase, workspace, canManage } = await getWorkspaceContext();
   const plan = PLAN_LIMITS[workspace.plan_tier];
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://signalguard.dev";
 
@@ -21,11 +24,14 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
     .maybeSingle();
   if (!domain) notFound();
 
-  const [{ data: journeys }, { data: runs }, { data: incidents }] = await Promise.all([
+  const [{ data: journeys }, { data: runs }, { data: incidents }, { data: healthRows }] = await Promise.all([
     supabase.from("journeys").select("id, name, start_url, schedule_preset, is_active, next_run_at").eq("domain_id", id).order("created_at"),
     supabase.from("audit_runs").select("id, run_type, status, awaiting_confirmation, health_score, duration_ms, created_at, journey_id, public_slug").eq("domain_id", id).order("created_at", { ascending: false }).limit(15),
     supabase.from("incidents").select("id, severity, category, status, ai_summary, created_at").eq("domain_id", id).neq("status", "resolved").order("created_at", { ascending: false }),
+    supabase.rpc("domain_daily_health", { p_domain_id: id, p_days: 30 }),
   ]);
+  const trend = buildDailyHealth((healthRows ?? []) as DailyHealthRow[], { days: 30 });
+  const trendSummary = summarizeHealth(trend);
   const score = domain.last_health_score;
 
   return (
@@ -77,6 +83,14 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
             </Panel>
           )}
 
+          <Card title="Last 30 days">
+            <p className="mb-4 text-[14px] text-ink-secondary">
+              <span className="font-semibold text-ink-primary">{summarizeHealthLine(trendSummary)}</span>
+              {trendSummary.runs > 0 && " across all journeys. Each bar is one day."}
+            </p>
+            <HealthStrip buckets={trend} label={`${domain.hostname}: daily health over the last 30 days`} />
+          </Card>
+
           <Card title="Recent runs">
             {(runs ?? []).length === 0 ? (
               <p className="text-[14px] text-ink-secondary">No runs yet. Save a journey and its first run appears here.</p>
@@ -121,6 +135,11 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
                   hasPasscode={Boolean(domain.status_passcode_hash)}
                   defaultSlug={domain.hostname.replace(/^www\./, "").split(".")[0] ?? "client"}
                 />
+              ) : null}
+              {plan.statusPages ? (
+                <p className="mt-3 text-[12px] text-ink-tertiary">
+                  {workspace.brand_logo_url ? "Your logo shows at the top of the page." : <>Add your logo in <a href="/dashboard/settings" className="font-medium text-forest underline">Settings</a> to brand the page.</>}
+                </p>
               ) : (
                 <p className="text-[14px] text-ink-secondary">Share a branded, read-only health page with clients. Available on <a className="font-semibold text-forest underline" href="/dashboard/billing">Agency and Scale</a>.</p>
               )}
@@ -138,10 +157,17 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
             </Card>
           </section>
 
-          <form action={deleteDomain} className="px-1">
-            <input type="hidden" name="domain_id" value={domain.id} />
-            <button className="text-[13px] font-medium text-status-critical hover:underline">Remove {domain.hostname} and its history</button>
-          </form>
+          {canManage && (
+            <div className="px-1">
+              <ConfirmAction
+                action={deleteDomain}
+                fields={{ domain_id: domain.id }}
+                label={`Remove ${domain.hostname} and its history`}
+                confirmLabel="Remove permanently"
+                prompt={`Remove ${domain.hostname}? Its journeys, run history, incidents and status page are deleted. This can't be undone.`}
+              />
+            </div>
+          )}
         </div>
 
         <aside className="space-y-3 self-start rounded-[var(--radius-tile)] bg-well p-3 sm:p-4">

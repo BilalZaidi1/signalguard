@@ -4,11 +4,15 @@ import { emailShell, escapeHtml, sendEmail } from "./email";
 const FOOTER = "24/7 Conversion & Consent Monitoring by SignalGuard";
 
 
-export async function sendDigestSlack(webhookUrl: string, stats: DigestStats, dashboardUrl: string): Promise<boolean> {
+export async function sendDigestSlack(webhookUrl: string, stats: DigestStats, dashboardUrl: string, logoUrl?: string | null): Promise<boolean> {
   const status = stats.openIncidents === 0 ? ":large_green_circle: All monitored funnels healthy" : `:red_circle: ${stats.openIncidents} open incident(s)`;
+  const brand = logoUrl
+    ? [{ type: "context", elements: [{ type: "image", image_url: logoUrl, alt_text: stats.workspaceName }, { type: "mrkdwn", text: `*${stats.workspaceName}*` }] }]
+    : [];
   const body = JSON.stringify({
     text: `SignalGuard weekly digest — ${buildDigestHeadline(stats)}`,
     blocks: [
+      ...brand,
       { type: "header", text: { type: "plain_text", text: `Weekly tracking health · ${stats.workspaceName}` } },
       { type: "section", text: { type: "mrkdwn", text: `${status}\n${buildDigestHeadline(stats)}` } },
       {
@@ -31,7 +35,7 @@ export async function sendDigestSlack(webhookUrl: string, stats: DigestStats, da
   }
 }
 
-export async function sendDigestEmail(to: string[], stats: DigestStats, dashboardUrl: string): Promise<boolean> {
+export async function sendDigestEmail(to: string[], stats: DigestStats, dashboardUrl: string, logoUrl?: string | null): Promise<boolean> {
   const row = (label: string, value: number) =>
     `<tr><td style="padding:9px 0;color:#5f5f5b;font-size:14px;border-bottom:1px solid #e6e5e0;">${label}</td><td style="padding:9px 0;text-align:right;font-weight:700;font-size:15px;border-bottom:1px solid #e6e5e0;">${value}</td></tr>`;
   const html = emailShell({
@@ -49,6 +53,7 @@ export async function sendDigestEmail(to: string[], stats: DigestStats, dashboar
     ctaLabel: "Open dashboard",
     ctaUrl: dashboardUrl,
     footer: FOOTER,
+    logo: logoUrl ? { url: logoUrl, alt: stats.workspaceName } : null,
   });
   const res = await sendEmail({ to, subject: `Weekly tracking health: ${buildDigestHeadline(stats)}`, html });
   return res.ok;

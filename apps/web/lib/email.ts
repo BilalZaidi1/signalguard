@@ -37,11 +37,24 @@ export async function sendEmail(input: { to: string[]; subject: string; html: st
 }
 
 /** Shared branded shell for every SignalGuard email. */
-export function emailShell(input: { eyebrow: string; eyebrowColor: string; title: string; body: string; ctaLabel: string; ctaUrl: string; footer?: string }): string {
+export function emailShell(input: {
+  eyebrow: string;
+  eyebrowColor: string;
+  title: string;
+  body: string;
+  ctaLabel: string;
+  ctaUrl: string;
+  footer?: string;
+  /** An agency logo shown above the eyebrow. Pass only URLs from safeBrandLogoUrl(). */
+  logo?: { url: string; alt: string } | null;
+}): string {
+  const logo = input.logo
+    ? `<img src="${escapeHtml(input.logo.url)}" alt="${escapeHtml(input.logo.alt)}" style="display:block;max-height:36px;max-width:180px;margin:0 0 18px;" />`
+    : "";
   return `
   <div style="font-family:Urbanist,Inter,system-ui,sans-serif;background:#f3f2ee;padding:28px;color:#171717;">
     <div style="max-width:580px;margin:0 auto;background:#ffffff;border-radius:22px;padding:28px;">
-      <div style="font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${input.eyebrowColor};">${escapeHtml(input.eyebrow)}</div>
+      ${logo}<div style="font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${input.eyebrowColor};">${escapeHtml(input.eyebrow)}</div>
       <h2 style="margin:8px 0 6px;font-size:22px;">${escapeHtml(input.title)}</h2>
       ${input.body}
       <a href="${escapeHtml(input.ctaUrl)}" style="display:inline-block;margin-top:18px;background:#3d6b51;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:999px;font-size:14px;font-weight:600;">${escapeHtml(input.ctaLabel)}</a>
