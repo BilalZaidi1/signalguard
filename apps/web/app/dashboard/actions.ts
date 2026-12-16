@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { normalizeHostname, PLAN_LIMITS } from "@signalguard/core";
+import { JourneyDraftSchema, normalizeHostname, PLAN_LIMITS, urlBelongsToDomain } from "@signalguard/core";
 import { encryptSecret, generateDeployWebhookToken, hashStatusPasscode } from "@/lib/crypto";
 import { getSupabaseServiceClient } from "@/lib/supabase";
 import { getWorkspaceContext, requireUser, WORKSPACE_COOKIE } from "@/lib/workspace";
@@ -196,4 +196,44 @@ export async function updateStatusPage(_: ActionState, formData: FormData): Prom
     ok: true,
     message: enabled ? `Live at /status/${workspace.slug}/${slug}` : "Status page disabled.",
   };
+}
+
+export async function saveJourney(draftJson: string): Promise<ActionState> {
+  const ctx = await getWorkspaceContext();
+  let raw: unknown;
+  try {
+    raw = JSON.parse(draftJson);
+  } catch {
+    return { ok: false, message: "Invalid journey data." };
+  }
+  const parsed = JourneyDraftSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, message: "Run calibration and keep at least one check before saving." };
+  const d = parsed.data;
+
+  const { data: domain } = await ctx.supabase
+    .from("domains")
+    .select("id, hostname")
+    .eq("id", d.domain_id)
+    .eq("workspace_id", ctx.workspace.id)
+    .maybeSingle();
+  if (!domain) return { ok: false, message: "Domain not found." };
+  if (!urlBelongsToDomain(d.start_url, domain.hostname)) {
+    return { ok: false, message: `The start URL must be on ${domain.hostname}.` };
+  }
+  if (d.steps.some((s, i) => s.order !== i + 1)) return { ok: false, message: "Steps are out of order. Re-run calibration." };
+
+  const { error } = await ctx.supabase.from("journeys").insert({
+    workspace_id: ctx.workspace.id,
+    domain_id: domain.id,
+    name: d.name,
+    start_url: d.start_url,
+    proxy_region: d.proxy_region,
+    schedule_preset: d.schedule_preset,
+    steps_json: d.steps,
+    baseline_assertions: d.assertions,
+    is_active: true,
+  });
+  if (error) return { ok: false, message: friendlyDbError(error.message) };
+  revalidatePath(`/dashboard/domains/${domain.id}`);
+  return { ok: true, message: "Journey saved. It runs on its next scheduled slot." };
 }

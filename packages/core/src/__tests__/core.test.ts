@@ -265,3 +265,70 @@ describe("plans and dashboard helpers", () => {
     expect(d.filter((l) => l.kind === "same")).toHaveLength(3);
   });
 });
+
+import { suggestBaselineAssertions, toStoredAssertions } from "../journeys/baseline.ts";
+
+import type { TelemetryEvent } from "../types.ts";
+
+function ev(partial: Partial<TelemetryEvent>): TelemetryEvent {
+  return {
+    vendor: "meta_pixel", endpoint_type: "standard", tag_id: "123", event_name: "PageView", event_id: null,
+    value: null, currency: null, transaction_id: null, consent_mode_v2: null, request_url_sanitized: "https://x/tr",
+    params: {}, timestamp_ms: 0, ...partial,
+  };
+}
+
+describe("suggestBaselineAssertions", () => {
+  const stepEvents = {
+    0: [] as TelemetryEvent[],
+    2: [
+      ev({ event_name: "AddToCart", value: 42, currency: "EUR", event_id: "atc_1" }),
+      ev({ vendor: "ga4", tag_id: "G-ABC", event_name: "add_to_cart", value: 42, currency: "EUR" }),
+      ev({ vendor: "ga4", tag_id: "G-ABC", event_name: "add_to_cart", value: 42, currency: "EUR" }),
+    ],
+  };
+  const suggested = suggestBaselineAssertions(stepEvents);
+
+  it("adds forbidden pre-consent guards at step 0", () => {
+    const guards = suggested.filter((a) => a.step_order === 0);
+    expect(guards.every((a) => a.forbidden && a.consent_state === "pre_consent")).toBe(true);
+    expect(guards.map((g) => g.vendor)).toContain("meta_pixel");
+  });
+
+  it("requires observed events with their parameters and tolerates observed duplicates", () => {
+    const meta = suggested.find((a) => a.event_name === "AddToCart")!;
+    expect(meta.required_params.map((p) => p.key).sort()).toEqual(["currency", "event_id", "value"]);
+    const ga = suggested.find((a) => a.event_name === "add_to_cart")!;
+    expect(ga.max_fires).toBe(2);
+  });
+
+  it("produces assertions that pass on the calibration run and fail when event_id is dropped", () => {
+    const stored = toStoredAssertions(suggested);
+    expect(evaluateBaselineAssertions(2, "accept_all", stepEvents[2], stored)).toEqual([]);
+    const broken = [ev({ event_name: "AddToCart", value: 42, currency: "EUR" }), ...stepEvents[2].slice(1)];
+    const v = evaluateBaselineAssertions(2, "accept_all", broken, stored);
+    expect(v.map((x) => x.category)).toEqual(["param_drop"]);
+    expect(evaluateBaselineAssertions(0, "pre_consent", [ev({})], stored).map((x) => x.category)).toEqual(["pre_consent_leak"]);
+  });
+});
+
+import { JourneyDraftSchema, urlBelongsToDomain } from "../journeys/schema.ts";
+
+describe("journey draft validation", () => {
+  it("scopes start URLs to the monitored domain", () => {
+    expect(urlBelongsToDomain("https://shop.example.com/p/1", "shop.example.com")).toBe(true);
+    expect(urlBelongsToDomain("https://checkout.example.com/", "www.example.com")).toBe(true);
+    expect(urlBelongsToDomain("https://example.com.evil.io/", "example.com")).toBe(false);
+    expect(urlBelongsToDomain("javascript:alert(1)", "example.com")).toBe(false);
+  });
+  it("rejects drafts with too many steps", () => {
+    const step = { order: 1, natural_desc: "Click add", action: "click", primary_selector: "#a", fallback_selector: "#a", input_value: null };
+    const base = {
+      domain_id: "00000000-0000-4000-8000-000000000000", name: "Checkout", start_url: "https://x.com",
+      proxy_region: "eu", schedule_preset: "daily_06",
+      assertions: [{ step_order: 1, consent_state: "accept_all", vendor: "ga4", tag_id: "G-1", event_name: "add_to_cart", required_params: [], max_fires: 1, forbidden: false }],
+    };
+    expect(JourneyDraftSchema.safeParse({ ...base, steps: [step] }).success).toBe(true);
+    expect(JourneyDraftSchema.safeParse({ ...base, steps: Array(7).fill(step) }).success).toBe(false);
+  });
+});

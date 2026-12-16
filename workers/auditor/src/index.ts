@@ -1,5 +1,6 @@
 import { launch } from "@cloudflare/playwright";
 import { runThreeStateAudit } from "./engine/auditor.ts";
+import { calibrateJourney } from "./engine/calibrator.ts";
 import { handleJourneyQueueBatch, type JourneyQueueJob, type QueueEnv } from "./queue-consumer.ts";
 
 export interface Env extends QueueEnv {
@@ -67,9 +68,63 @@ async function signWorkerCallback(body: string, secret: string): Promise<Record<
   };
 }
 
+async function verifyInternalRequest(body: string, ts: string | null, sig: string | null, secret: string): Promise<boolean> {
+  if (!ts || !sig || !secret) return false;
+  const t = Number(ts);
+  if (!Number.isFinite(t) || Math.abs(Math.floor(Date.now() / 1000) - t) > 300) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${ts}.${body}`));
+  const expected = [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (expected.length !== sig.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);
+  return diff === 0;
+}
+
+async function handleCalibrate(request: Request, env: Env): Promise<Response> {
+  const body = await request.text();
+  const ok = await verifyInternalRequest(
+    body,
+    request.headers.get("X-SG-Timestamp"),
+    request.headers.get("X-SG-Signature"),
+    env.INTERNAL_CALLBACK_SECRET
+  );
+  if (!ok) return Response.json({ error: { code: "UNAUTHORIZED" } }, { status: 401 });
+
+  let input: { start_url?: unknown; instructions?: unknown; custom_user_agent?: unknown; custom_header?: unknown };
+  try {
+    input = JSON.parse(body);
+  } catch {
+    return Response.json({ error: { code: "BAD_JSON" } }, { status: 400 });
+  }
+  if (typeof input.start_url !== "string" || !Array.isArray(input.instructions) || input.instructions.some((i) => typeof i !== "string")) {
+    return Response.json({ error: { code: "BAD_INPUT" } }, { status: 422 });
+  }
+
+  const browser = await launch(env.MYBROWSER);
+  try {
+    const result = await calibrateJourney(browser as unknown as import("playwright").Browser, {
+      startUrl: input.start_url,
+      instructions: input.instructions as string[],
+      customUserAgent: typeof input.custom_user_agent === "string" ? input.custom_user_agent : null,
+      customHeader:
+        input.custom_header && typeof input.custom_header === "object"
+          ? (input.custom_header as { key: string; value: string })
+          : null,
+      openaiApiKey: env.OPENAI_API_KEY,
+    });
+    return Response.json(result);
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/v1/calibrate" && request.method === "POST") {
+      return handleCalibrate(request, env);
+    }
     const match = url.pathname.match(/^\/v1\/audits\/([a-f0-9-]+)\/stream$/i);
 
     if (request.method === "OPTIONS") {

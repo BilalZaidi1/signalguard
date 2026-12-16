@@ -114,3 +114,12 @@ export async function enforcePublicIpRateLimit(
     retryAfterSec,
   };
 }
+
+/** Sign a server-to-server request to the auditor worker (same scheme the worker uses for callbacks). */
+export function signInternalRequest(rawBody: string): Record<string, string> {
+  const secret = process.env.INTERNAL_CALLBACK_SECRET;
+  if (!secret) throw new Error("INTERNAL_CALLBACK_SECRET is not set");
+  const ts = String(Math.floor(Date.now() / 1000));
+  const sig = crypto.createHmac("sha256", secret).update(`${ts}.${rawBody}`).digest("hex");
+  return { "Content-Type": "application/json", "X-SG-Timestamp": ts, "X-SG-Signature": sig };
+}

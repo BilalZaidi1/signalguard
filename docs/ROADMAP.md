@@ -33,10 +33,13 @@ Each phase is sized to fit one working session and ends with a green build pushe
 - [x] Settings (workspace, digest time zone and hour, encrypted Slack webhook), deploy-webhook tokens, client status pages with a passcode, and Paddle checkout.
 - [x] Verified end to end in a browser against Postgres 16 + PostgREST with RLS, using a local stand-in for Supabase.
 
-## Phase 4b: journey builder
-- Worker calibration endpoint: plain-English steps → AI-compiled selectors → dry run → discovered events.
-- Split-pane builder and calibration canvas in `/dashboard/domains/[id]`; lock the baseline assertions and save the journey.
-- Un-pause soft-locked domains when a Paddle upgrade arrives.
+## Phase 4b: journey builder (done)
+- [x] Worker endpoint `POST /v1/calibrate` (HMAC-signed by the web app): runs plain-English steps (max 6) with AI-compiled selectors in a real browser and reports the tracking events each step fired, plus any pre-consent hits on page load.
+- [x] Web route `/api/v1/journeys/calibrate`: auth, plan and domain checks, start URL must be on the domain, 20 calibrations per workspace per hour. It returns suggested baseline checks.
+- [x] Split-pane builder at `/dashboard/domains/[id]/journeys/new`: steps with Shopify and lead-form templates, schedule, region, calibration canvas, and a checklist of checks to lock in before saving.
+- [x] Fixed a production bug: esbuild's `keepNames` injected `__name` calls into `page.evaluate` callbacks, which would have thrown in the browser. Fixed with `keep_names = false` and an init-script shim.
+- [x] Verified end to end in a browser against the local Supabase stand-in and a signed stand-in worker running the real calibrator.
+- [ ] Not yet verified: the real OpenAI selector call and the deployed Cloudflare Worker.
 
 ## Phase 5: launch
 - Deploy in order: Supabase → Cloudflare Worker, R2 and Queues → Vercel → Paddle.

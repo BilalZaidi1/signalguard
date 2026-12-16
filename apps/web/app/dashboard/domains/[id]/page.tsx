@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { PLAN_LIMITS } from "@signalguard/core";
 import { deleteDomain, setJourneyActive } from "@/app/dashboard/actions";
 import { DeployTokenForm, StatusPageForm } from "@/components/dashboard/forms";
-import { Badge, Card, EmptyState, PageHeader, secondaryButton } from "@/components/dashboard/ui";
+import { Badge, Card, EmptyState, PageHeader, primaryButton, secondaryButton } from "@/components/dashboard/ui";
 import { CATEGORY_LABELS, scoreTone, timeAgo } from "@/lib/format";
 import { getWorkspaceContext } from "@/lib/workspace";
 
@@ -62,10 +62,13 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
       )}
 
       <Card title="Journeys">
+        <div className="mb-4 flex justify-end">
+          <a href={`/dashboard/domains/${domain.id}/journeys/new`} className={primaryButton}>New journey</a>
+        </div>
         {(journeys ?? []).length === 0 ? (
           <EmptyState
             title="No journeys yet"
-            body="Journeys replay your Add to Cart and Checkout flow every day and check that every pixel fires with the right parameters. The plain-English journey builder is the next release."
+            body="Journeys replay your Add to Cart and Checkout flow on a schedule and check that every pixel fires with the right parameters."
           />
         ) : (
           <table className="w-full text-left text-[13px]">

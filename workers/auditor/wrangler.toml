@@ -2,6 +2,7 @@ name = "signalguard-auditor"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
+keep_names = false
 
 [browser]
 binding = "MYBROWSER"

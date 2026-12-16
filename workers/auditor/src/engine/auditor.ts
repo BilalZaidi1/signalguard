@@ -1,4 +1,5 @@
 import type { Browser, BrowserContext, Page } from "playwright";
+import { installEvaluateShim } from "./browser-shim.ts";
 import {
   assertPublicHostnameDns,
   computeAuditScoreAndFindings,
@@ -125,6 +126,7 @@ async function executeSinglePhase(
       ? { [options.customHeader.key]: options.customHeader.value }
       : undefined,
   });
+  await installEvaluateShim(context);
 
   const events: TelemetryEvent[] = [];
 

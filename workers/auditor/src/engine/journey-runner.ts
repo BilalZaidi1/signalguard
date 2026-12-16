@@ -1,4 +1,5 @@
 import type { Browser, Page } from "playwright";
+import { installEvaluateShim } from "./browser-shim.ts";
 import {
   assertPublicHostnameDns,
   evaluateBaselineAssertions,
@@ -58,7 +59,7 @@ async function isElementOutOfStock(page: Page, selector: string, stepDesc: strin
   }
 }
 
-async function performAction(page: Page, step: JourneyStep, selector: string): Promise<void> {
+export async function performAction(page: Page, step: JourneyStep, selector: string): Promise<void> {
   if (step.action === "navigate" && step.input_value) {
     await page.goto(step.input_value, { waitUntil: "domcontentloaded", timeout: 12_000 });
     return;
@@ -104,6 +105,7 @@ export async function runScheduledJourney(
       ? { [params.customHeader.key]: params.customHeader.value }
       : undefined,
   });
+  await installEvaluateShim(context);
 
   const consoleErrors: string[] = [];
   const stepEvents: Record<number, TelemetryEvent[]> = {};
