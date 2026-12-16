@@ -11,6 +11,17 @@ export interface Env extends QueueEnv {
   STREAM_TOKEN_SECRET: string;
   INTERNAL_CALLBACK_URL: string;
   INTERNAL_CALLBACK_SECRET: string;
+  /** Comma-separated origins allowed to read the SSE stream (the web app's URLs). */
+  ALLOWED_ORIGINS?: string;
+}
+
+function corsOrigin(request: Request, env: Env): string {
+  const allowed = (env.ALLOWED_ORIGINS ?? "https://signalguard.dev")
+    .split(",")
+    .map((o) => o.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+  const origin = request.headers.get("Origin");
+  return origin && allowed.includes(origin) ? origin : allowed[0] ?? "";
 }
 
 async function verifyStreamToken(
@@ -132,8 +143,9 @@ export default {
     if (request.method === "OPTIONS") {
       return new Response(null, {
         headers: {
-          "Access-Control-Allow-Origin": "https://signalguard.dev",
+          "Access-Control-Allow-Origin": corsOrigin(request, env),
           "Access-Control-Allow-Methods": "GET, OPTIONS",
+          Vary: "Origin",
         },
       });
     }
@@ -216,7 +228,8 @@ export default {
         "Content-Type": "text/event-stream; charset=utf-8",
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
-        "Access-Control-Allow-Origin": "https://signalguard.dev",
+        "Access-Control-Allow-Origin": corsOrigin(request, env),
+        Vary: "Origin",
       },
     });
   },

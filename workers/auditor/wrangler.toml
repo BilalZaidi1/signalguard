@@ -25,3 +25,7 @@ dead_letter_queue = "sg-journey-dlq"
 queue = "sg-retry-confirm"
 max_batch_size = 5
 max_concurrency = 20
+
+[vars]
+# Web app origins allowed to read the free-audit SSE stream (comma-separated).
+ALLOWED_ORIGINS = "https://signalguard-phi.vercel.app,https://signalguard-futuramalabs.vercel.app,https://signalguard.dev,http://localhost:3000"
