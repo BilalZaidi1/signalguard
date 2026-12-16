@@ -44,10 +44,22 @@ pnpm --filter @signalguard/web dev
 2. **Cloudflare** (`workers/auditor`)
    - Create the R2 bucket `signalguard-artifacts`, with a lifecycle rule that deletes objects after 180 days.
    - Create the queues `sg-journey-runs`, `sg-retry-confirm` and `sg-journey-dlq`.
-   - Set the Worker secrets `STREAM_TOKEN_SECRET`, `INTERNAL_CALLBACK_SECRET` and `OPENAI_API_KEY`, then run `pnpm worker:deploy`. `wrangler.toml` sets `keep_names = false`; keep it, because esbuild's name helpers break code that runs inside the browser page.
+   - Set the Worker secrets `STREAM_TOKEN_SECRET`, `INTERNAL_CALLBACK_SECRET` and `LLM_API_KEY` (plus `LLM_PROVIDER`, see **AI provider** below), then run `pnpm worker:deploy`. `wrangler.toml` sets `keep_names = false`; keep it, because esbuild's name helpers break code that runs inside the browser page.
    - Create an API token with **Queues: Edit** permission, so Vercel can enqueue scheduled runs.
 3. **Vercel** (`apps/web`): set every variable in `apps/web/.env.example`, including `AUDITOR_WORKER_URL` (the deployed Worker URL, used for signed calibration calls), `INTERNAL_CALLBACK_SECRET` (same value as the Worker's), `CRON_SECRET`, `CF_ACCOUNT_ID`, `CF_JOURNEY_QUEUE_ID`, `CF_QUEUES_API_TOKEN`, `DATA_ENCRYPTION_KEY` and `RESEND_API_KEY`. Then deploy.
 4. **Paddle**: create the Site ($39), Agency ($99) and Scale ($199) prices, then point the webhook to `/api/v1/webhooks/paddle`.
+
+## AI provider
+
+The AI steps (turning plain-English journey steps into selectors, self-healing broken selectors, and writing incident tickets) use any OpenAI-compatible API. Set these on both the Worker and Vercel:
+
+| `LLM_PROVIDER` | Default model | Notes |
+| --- | --- | --- |
+| `groq` | `llama-3.3-70b-versatile` | Free tier, fast. Recommended for testing. Key from console.groq.com. |
+| `openrouter` | `meta-llama/llama-3.3-70b-instruct:free` | Free models change often; override with `LLM_MODEL`. |
+| `openai` (default) | `gpt-6.1-terra` | Uses strict JSON schemas. `OPENAI_API_KEY` also works. |
+
+`LLM_API_KEY` holds the key; `LLM_MODEL` and `LLM_BASE_URL` are optional overrides. With no key set, incidents fall back to a rule-based ticket and selector self-healing is skipped.
 
 ## Background jobs
 

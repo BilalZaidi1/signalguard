@@ -1,3 +1,4 @@
+import { resolveLlmConfig, extractJsonObject } from "../llm.ts";
 import { describe, expect, it } from "vitest";
 import {
   computeAuditScoreAndFindings,
@@ -330,5 +331,27 @@ describe("journey draft validation", () => {
     };
     expect(JourneyDraftSchema.safeParse({ ...base, steps: [step] }).success).toBe(true);
     expect(JourneyDraftSchema.safeParse({ ...base, steps: Array(7).fill(step) }).success).toBe(false);
+  });
+});
+
+describe("llm config", () => {
+  it("falls back to OpenAI with OPENAI_API_KEY and strict schemas", () => {
+    const c = resolveLlmConfig({ OPENAI_API_KEY: "sk-1" });
+    expect(c).toMatchObject({ provider: "openai", baseUrl: "https://api.openai.com/v1", jsonMode: "json_schema", apiKey: "sk-1" });
+  });
+  it("uses Groq and OpenRouter presets with json_object mode", () => {
+    expect(resolveLlmConfig({ LLM_PROVIDER: "groq", LLM_API_KEY: "g" })).toMatchObject({
+      baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", jsonMode: "json_object",
+    });
+    expect(resolveLlmConfig({ LLM_PROVIDER: "OpenRouter", LLM_API_KEY: "o", LLM_MODEL: "x/y:free" })).toMatchObject({
+      baseUrl: "https://openrouter.ai/api/v1", model: "x/y:free",
+    });
+  });
+  it("returns null without a key, and ignores OPENAI_API_KEY for other providers", () => {
+    expect(resolveLlmConfig({})).toBeNull();
+    expect(resolveLlmConfig({ LLM_PROVIDER: "groq", OPENAI_API_KEY: "sk" })).toBeNull();
+  });
+  it("extracts JSON from fenced or chatty replies", () => {
+    expect(extractJsonObject('Sure!\n```json\n{"a":1}\n```')).toEqual({ a: 1 });
   });
 });

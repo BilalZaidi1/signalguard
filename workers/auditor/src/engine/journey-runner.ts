@@ -12,6 +12,7 @@ import {
 } from "@signalguard/core";
 import { extractPrunedInteractiveDom } from "./dom-extractor.ts";
 import { resolveSelectorWithGpt } from "./ai-selectors.ts";
+import type { LlmConfig } from "@signalguard/core";
 
 export interface JourneyStep {
   order: number;
@@ -89,7 +90,7 @@ export async function runScheduledJourney(
     assertions: BaselineAssertion[];
     customUserAgent?: string | null;
     customHeader?: { key: string; value: string } | null;
-    openaiApiKey: string;
+    llm: LlmConfig | null;
   }
 ): Promise<JourneyExecutionResult> {
   const startedAt = Date.now();
@@ -209,10 +210,11 @@ export async function runScheduledJourney(
           await performAction(page, step, step.fallback_selector);
           executed = true;
         } catch {
-          // Attempt 3: Single-Pass GPT-6.1 Terra Selector Self-Healing
+          // Attempt 3: single-pass AI selector self-healing (skipped when no AI key is set)
           const prunedDom = await extractPrunedInteractiveDom(page, 12_000);
-          const healed = await resolveSelectorWithGpt({
-            apiKey: params.openaiApiKey,
+          const healed = params.llm
+            ? await resolveSelectorWithGpt({
+            llm: params.llm,
             naturalDesc: step.natural_desc,
             prunedDomJson: prunedDom,
             failedSelectors: {
@@ -220,7 +222,8 @@ export async function runScheduledJourney(
               fallback: step.fallback_selector,
             },
             maxRetries: 0,
-          });
+              })
+            : null;
 
           if (healed) {
             try {

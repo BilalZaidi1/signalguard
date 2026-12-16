@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AssertionViolation, IncidentCategory } from "@signalguard/core";
+import { chatJson, resolveLlmConfig, type AssertionViolation, type IncidentCategory } from "@signalguard/core";
 
 export const IncidentTicketSchema = z.object({
   executive_impact: z.string().min(10).max(200),
@@ -126,10 +126,16 @@ export async function generateIncidentFixTicket(params: {
   afterSnapshot: unknown;
   consoleErrors: string[];
 }): Promise<IncidentTicket> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const llm = resolveLlmConfig({
+    LLM_PROVIDER: process.env.LLM_PROVIDER,
+    LLM_API_KEY: process.env.LLM_API_KEY,
+    LLM_BASE_URL: process.env.LLM_BASE_URL,
+    LLM_MODEL: process.env.LLM_MODEL,
+    OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+  });
   const fallback = buildDeterministicFallbackTicket(params.violation, params.hostname);
 
-  if (!apiKey) {
+  if (!llm) {
     return {
       ...fallback,
       ai_fallback_used: true,
@@ -154,28 +160,7 @@ export async function generateIncidentFixTicket(params: {
     console_errors: params.consoleErrors.slice(0, 15),
   });
 
-  // 1 primary attempt + 1 retry (8,000ms timeout each)
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8_000);
-
-    try {
-      const res = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        signal: controller.signal,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: "gpt-6.1-terra",
-          temperature: 0.1,
-          response_format: {
-            type: "json_schema",
-            json_schema: {
-              name: "signalguard_incident_ticket",
-              strict: true,
-              schema: {
+  const ticketSchema = {
                 type: "object",
                 additionalProperties: false,
                 required: [
@@ -192,47 +177,33 @@ export async function generateIncidentFixTicket(params: {
                   code_or_gtm_snippet: { type: ["string", "null"] },
                   confidence: { type: "string", enum: ["high", "medium"] },
                 },
-              },
-            },
-          },
-          messages: [
-            {
-              role: "system",
-              content:
-                "You are a senior MarTech & GTM observability engineer. Diagnose conversion tag and consent regressions strictly from the supplied Before/After JSON payload diffs and console errors. Never speculate beyond observed payloads. Keep remediation concrete and copy-paste ready.",
-            },
-            { role: "user", content: promptPayload },
-          ],
+              };
+
+  // 1 primary attempt + 1 retry, then the deterministic fallback.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const raw = await chatJson(llm, {
+      system:
+        "You are a senior MarTech & GTM observability engineer. Diagnose conversion tag and consent regressions strictly from the supplied Before/After JSON payload diffs and console errors. Never speculate beyond observed payloads. Keep remediation concrete and copy-paste ready.",
+      user: promptPayload,
+      schemaName: "signalguard_incident_ticket",
+      schema: ticketSchema,
+      temperature: 0.1,
+    });
+    const parsed = IncidentTicketSchema.safeParse(raw);
+    if (parsed.success) {
+      return {
+        ...parsed.data,
+        ai_fallback_used: false,
+        markdown_export: formatMarkdownTicket({
+          hostname: params.hostname,
+          journeyName: params.journeyName,
+          targetUrl: params.targetUrl,
+          severity: params.violation.severity,
+          category: params.violation.category,
+          incidentUrl: params.incidentUrl,
+          ticket: parsed.data,
         }),
-      });
-
-      if (!res.ok) continue;
-      const json = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
       };
-      const content = json.choices?.[0]?.message?.content;
-      if (!content) continue;
-
-      const parsed = IncidentTicketSchema.safeParse(JSON.parse(content));
-      if (parsed.success) {
-        return {
-          ...parsed.data,
-          ai_fallback_used: false,
-          markdown_export: formatMarkdownTicket({
-            hostname: params.hostname,
-            journeyName: params.journeyName,
-            targetUrl: params.targetUrl,
-            severity: params.violation.severity,
-            category: params.violation.category,
-            incidentUrl: params.incidentUrl,
-            ticket: parsed.data,
-          }),
-        };
-      }
-    } catch {
-      // Retry once then use deterministic fallback
-    } finally {
-      clearTimeout(timer);
     }
   }
 

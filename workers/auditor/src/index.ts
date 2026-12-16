@@ -1,4 +1,5 @@
 import { launch } from "@cloudflare/playwright";
+import { resolveLlmConfig } from "@signalguard/core";
 import { runThreeStateAudit } from "./engine/auditor.ts";
 import { calibrateJourney } from "./engine/calibrator.ts";
 import { handleJourneyQueueBatch, type JourneyQueueJob, type QueueEnv } from "./queue-consumer.ts";
@@ -111,7 +112,7 @@ async function handleCalibrate(request: Request, env: Env): Promise<Response> {
         input.custom_header && typeof input.custom_header === "object"
           ? (input.custom_header as { key: string; value: string })
           : null,
-      openaiApiKey: env.OPENAI_API_KEY,
+      llm: resolveLlmConfig(env),
     });
     return Response.json(result);
   } finally {

@@ -5,6 +5,7 @@ import {
   normalizeAndValidateTargetUrl,
   parseTelemetryRequest,
   type TelemetryEvent,
+  type LlmConfig,
 } from "@signalguard/core";
 import { resolveSelectorWithGpt, type CompiledSelector } from "./ai-selectors.ts";
 import { extractPrunedInteractiveDom } from "./dom-extractor.ts";
@@ -17,7 +18,8 @@ export interface CalibrationInput {
   instructions: string[];
   customUserAgent?: string | null;
   customHeader?: { key: string; value: string } | null;
-  openaiApiKey: string;
+  /** Resolved AI provider settings; null when no key is configured. */
+  llm: LlmConfig | null;
 }
 
 export interface CalibrationResult {
@@ -35,10 +37,10 @@ export interface CalibrationDeps {
   assertTarget: (url: string) => Promise<URL>;
 }
 
-export function defaultCalibrationDeps(openaiApiKey: string): CalibrationDeps {
+export function defaultCalibrationDeps(llm: LlmConfig | null): CalibrationDeps {
   return {
     resolveSelector: (naturalDesc, prunedDomJson) =>
-      resolveSelectorWithGpt({ apiKey: openaiApiKey, naturalDesc, prunedDomJson, maxRetries: 1 }),
+      llm ? resolveSelectorWithGpt({ llm, naturalDesc, prunedDomJson, maxRetries: 1 }) : Promise.resolve(null),
     assertTarget: async (url) => {
       const u = normalizeAndValidateTargetUrl(url);
       await assertPublicHostnameDns(u.hostname);
@@ -55,7 +57,7 @@ export function defaultCalibrationDeps(openaiApiKey: string): CalibrationDeps {
 export async function calibrateJourney(
   browser: Browser,
   input: CalibrationInput,
-  deps: CalibrationDeps = defaultCalibrationDeps(input.openaiApiKey)
+  deps: CalibrationDeps = defaultCalibrationDeps(input.llm)
 ): Promise<CalibrationResult> {
   const startedAt = Date.now();
   const instructions = input.instructions.map((s) => s.trim()).filter(Boolean).slice(0, MAX_CALIBRATION_STEPS);

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chatJson, type LlmConfig } from "@signalguard/core";
 
 export const CompiledSelectorSchema = z.object({
   action: z.enum(["click", "fill", "select", "wait", "navigate"]),
@@ -11,8 +12,7 @@ export const CompiledSelectorSchema = z.object({
 export type CompiledSelector = z.infer<typeof CompiledSelectorSchema>;
 
 interface ResolveSelectorInput {
-  apiKey: string;
-  model?: string;
+  llm: LlmConfig;
   naturalDesc: string;
   prunedDomJson: string;
   failedSelectors?: { primary: string; fallback: string };
@@ -39,7 +39,6 @@ const RESPONSE_JSON_SCHEMA = {
 export async function resolveSelectorWithGpt(
   input: ResolveSelectorInput
 ): Promise<CompiledSelector | null> {
-  const model = input.model ?? "gpt-6.1-terra";
   const attempts = (input.maxRetries ?? 0) + 1;
 
   const systemPrompt = [
@@ -54,47 +53,15 @@ export async function resolveSelectorWithGpt(
     : `CALIBRATE NEW STEP.\nStep instruction: "${input.naturalDesc}"\nCurrent visible interactive DOM:\n${input.prunedDomJson}`;
 
   for (let i = 0; i < attempts; i++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8_000);
-
-    try {
-      const res = await fetch("https://api.openai.com/v1/chat/completions", {
-        method: "POST",
-        signal: controller.signal,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${input.apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0,
-          response_format: {
-            type: "json_schema",
-            json_schema: RESPONSE_JSON_SCHEMA,
-          },
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-        }),
-      });
-
-      if (!res.ok) continue;
-      const body = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const content = body.choices?.[0]?.message?.content;
-      if (!content) continue;
-
-      const parsed = CompiledSelectorSchema.safeParse(JSON.parse(content));
-      if (parsed.success) {
-        return parsed.data;
-      }
-    } catch {
-      // Timeout or network error; fall through to retry or null
-    } finally {
-      clearTimeout(timer);
-    }
+    const raw = await chatJson(input.llm, {
+      system: systemPrompt,
+      user: userPrompt,
+      schemaName: RESPONSE_JSON_SCHEMA.name,
+      schema: RESPONSE_JSON_SCHEMA.schema,
+      temperature: 0,
+    });
+    const parsed = CompiledSelectorSchema.safeParse(raw);
+    if (parsed.success) return parsed.data;
   }
 
   return null;

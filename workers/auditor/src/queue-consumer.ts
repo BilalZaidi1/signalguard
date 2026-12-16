@@ -1,5 +1,5 @@
 import { launch } from "@cloudflare/playwright";
-import type { BaselineAssertion } from "@signalguard/core";
+import { resolveLlmConfig, type BaselineAssertion } from "@signalguard/core";
 import { runScheduledJourney, type JourneyStep } from "./engine/journey-runner.ts";
 
 export interface JourneyQueueJob {
@@ -20,7 +20,11 @@ export interface QueueEnv {
   MYBROWSER: Fetcher;
   ARTIFACTS_BUCKET: R2Bucket;
   RETRY_QUEUE: Queue<JourneyQueueJob>;
-  OPENAI_API_KEY: string;
+  OPENAI_API_KEY?: string;
+  LLM_PROVIDER?: string;
+  LLM_API_KEY?: string;
+  LLM_BASE_URL?: string;
+  LLM_MODEL?: string;
   INTERNAL_CALLBACK_URL: string;
   INTERNAL_CALLBACK_SECRET: string;
 }
@@ -70,7 +74,7 @@ export async function handleJourneyQueueBatch(
           assertions: job.assertions,
           customUserAgent: job.custom_user_agent,
           customHeader: job.custom_header,
-          openaiApiKey: env.OPENAI_API_KEY,
+          llm: resolveLlmConfig(env),
         }
       );
 
