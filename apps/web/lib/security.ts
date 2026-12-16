@@ -53,9 +53,10 @@ export function verifyWorkerCallbackSignature(
 
 export async function verifyTurnstileToken(token: string, remoteIp: string): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY;
-  // Allow explicit bypass strictly in local development when secret is unset
-  if (!secret && process.env.NODE_ENV !== "production") return true;
-  if (!secret || !token) return false;
+  // Turnstile is optional: without a secret configured, skip the bot check and rely on the
+  // per-IP rate limit. Set TURNSTILE_SECRET_KEY + NEXT_PUBLIC_TURNSTILE_SITE_KEY to enforce it.
+  if (!secret) return true;
+  if (!token) return false;
 
   const form = new URLSearchParams({
     secret,

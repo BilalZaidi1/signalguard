@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, Loader2, AlertCircle } from "lucide-react";
+import { Turnstile, TURNSTILE_SITE_KEY } from "./Turnstile";
 
 interface PhaseState {
   step: number;
@@ -31,10 +32,17 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
   const [phases, setPhases] = useState<PhaseState[]>(INITIAL_PHASES);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const eventSourceRef = useRef<EventSource | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const handleToken = useCallback((t: string) => setTurnstileToken(t), []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!url.trim() || running) return;
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setErrorMsg("Please complete the bot check, then run the audit.");
+      return;
+    }
 
     setErrorMsg(null);
     setRunning(true);
@@ -48,11 +56,14 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
         body: JSON.stringify({
           target_url: url.trim(),
           region,
-          turnstile_token: "",
+          turnstile_token: turnstileToken,
         }),
       });
 
       const data = await res.json();
+      // Turnstile tokens are single-use: get a fresh one for the next run.
+      setTurnstileToken("");
+      setTurnstileResetKey((k) => k + 1);
       if (!res.ok) {
         setRunning(false);
         setErrorMsg(data?.error?.message || "Unable to start audit.");
@@ -164,6 +175,8 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
             )}
           </button>
         </div>
+
+        <Turnstile onToken={handleToken} resetKey={turnstileResetKey} />
 
         {errorMsg && (
           <div
