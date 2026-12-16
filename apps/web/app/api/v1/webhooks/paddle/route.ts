@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { PLAN_LIMITS, type PlanTier } from "@signalguard/core";
 import { constantTimeEqualStrings } from "@/lib/crypto";
 import { tierForPriceId } from "@/lib/paddle";
 import { getSupabaseServiceClient } from "@/lib/supabase";
@@ -35,51 +34,15 @@ function verifyPaddleSignature(rawBody: string, headerValue: string | null): boo
   return constantTimeEqualStrings(segments.h1, expectedH1);
 }
 
-async function applyDomainEntitlementSoftLock(workspaceId: string, newTier: PlanTier) {
-  const supabase = getSupabaseServiceClient();
-  const limit = PLAN_LIMITS[newTier].domains;
-
-  const { data: domains } = await supabase
-    .from("domains")
-    .select("id, created_at")
-    .eq("workspace_id", workspaceId)
-    .order("created_at", { ascending: true });
-
-  if (!domains || domains.length === 0) return;
-
-  // Keep oldest active domains up to tier limit; non-destructively pause excess domains
-  const activeIds = domains.slice(0, limit).map((d) => d.id);
-  const pausedIds = domains.slice(limit).map((d) => d.id);
-
-  if (activeIds.length > 0) {
-    await supabase
-      .from("domains")
-      .update({ is_paused_by_plan: false })
-      .in("id", activeIds);
-  }
-
-  if (pausedIds.length > 0) {
-    await supabase
-      .from("domains")
-      .update({
-        is_paused_by_plan: true,
-        ...(newTier === "free" || newTier === "site" ? { public_status_enabled: false } : {}),
-      })
-      .in("id", pausedIds);
-
-    await supabase
-      .from("journeys")
-      .update({ is_active: false })
-      .in("domain_id", pausedIds);
-  }
-
-  // Disable agency-only public status pages if downgraded below Agency
-  if (newTier === "free" || newTier === "site") {
-    await supabase
-      .from("domains")
-      .update({ public_status_enabled: false })
-      .eq("workspace_id", workspaceId);
-  }
+/**
+ * Pauses what the plan no longer covers (domains over the limit, their journeys, journeys over the
+ * active-journey limit, status pages below Agency) and resumes what a downgrade paused once the
+ * plan covers it again. Nothing is deleted. Runs as one database transaction.
+ */
+async function applyPlanEntitlements(workspaceId: string) {
+  const { data, error } = await getSupabaseServiceClient().rpc("apply_plan_entitlements", { p_workspace_id: workspaceId });
+  if (error) console.error("[paddle] apply_plan_entitlements failed", { workspaceId, error: error.message });
+  else console.info("[paddle] plan entitlements applied", { workspaceId, ...(data as Record<string, unknown> | null) });
 }
 
 interface PaddleEvent {
@@ -176,7 +139,7 @@ export async function POST(req: NextRequest) {
         updated_at: new Date().toISOString(),
       })
       .eq("id", workspace.id);
-    await applyDomainEntitlementSoftLock(workspace.id, "free");
+    await applyPlanEntitlements(workspace.id);
   };
 
   // 4. Lifecycle transitions
@@ -215,7 +178,7 @@ export async function POST(req: NextRequest) {
         })
         .eq("id", workspace.id);
 
-      await applyDomainEntitlementSoftLock(workspace.id, resolvedTier);
+      await applyPlanEntitlements(workspace.id);
       break;
     }
 

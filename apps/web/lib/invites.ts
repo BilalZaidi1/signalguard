@@ -1,18 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { WorkspaceRole } from "@signalguard/core";
 import { emailShell, escapeHtml, isEmailConfigured, sendEmail } from "@/lib/email";
 import { getSupabaseServiceClient } from "@/lib/supabase";
 
 export const INVITE_TTL_DAYS = 7;
-
-export type InviteRole = Exclude<WorkspaceRole, "owner">;
 
 export interface InviteRecord {
   id: string;
   workspace_id: string;
   workspace_name: string;
   email: string;
-  role: InviteRole;
+  role_id: string;
+  role_name: string;
+  role_description: string;
   expires_at: string;
   accepted_at: string | null;
   revoked_at: string | null;
@@ -23,14 +22,21 @@ export type InviteLookup =
   | { status: "expired" | "used" | "revoked"; invite: InviteRecord }
   | { status: "missing" };
 
-const INVITE_COLUMNS = "id, workspace_id, email, role, expires_at, accepted_at, revoked_at, workspaces(name)";
+const INVITE_COLUMNS = "id, workspace_id, email, role_id, expires_at, accepted_at, revoked_at, workspaces(name), workspace_roles(name, description)";
 
-type InviteRow = Omit<InviteRecord, "workspace_name"> & { workspaces: { name: string } | { name: string }[] | null };
+type One<T> = T | T[] | null;
+type InviteRow = Omit<InviteRecord, "workspace_name" | "role_name" | "role_description"> & {
+  workspaces: One<{ name: string }>;
+  workspace_roles: One<{ name: string; description: string }>;
+};
+
+const first = <T,>(v: One<T>): T | null => (Array.isArray(v) ? (v[0] ?? null) : v);
 
 function toRecord(row: InviteRow): InviteRecord {
-  const ws = Array.isArray(row.workspaces) ? row.workspaces[0] : row.workspaces;
-  const { workspaces: _ignored, ...rest } = row;
-  return { ...rest, workspace_name: ws?.name ?? "a workspace" };
+  const ws = first(row.workspaces);
+  const role = first(row.workspace_roles);
+  const { workspaces: _ws, workspace_roles: _role, ...rest } = row;
+  return { ...rest, workspace_name: ws?.name ?? "a workspace", role_name: role?.name ?? "Member", role_description: role?.description ?? "" };
 }
 
 function appBase(): string {
@@ -127,7 +133,9 @@ export async function acceptInvite(
     .eq("user_id", user.id)
     .maybeSingle();
   if (!existing) {
-    const { error } = await service.from("workspace_members").insert({ workspace_id: invite.workspace_id, user_id: user.id, role: invite.role });
+    const { error } = await service
+      .from("workspace_members")
+      .insert({ workspace_id: invite.workspace_id, user_id: user.id, role: "member", role_id: invite.role_id });
     if (error && !error.message.includes("duplicate key")) {
       return {
         ok: false,
@@ -145,7 +153,7 @@ export async function acceptInvite(
   return { ok: true, workspaceId: invite.workspace_id };
 }
 
-export async function sendInviteEmail(input: { to: string; workspaceName: string; inviterEmail: string | null; role: InviteRole; link: string }) {
+export async function sendInviteEmail(input: { to: string; workspaceName: string; inviterEmail: string | null; roleName: string; link: string }) {
   if (!isEmailConfigured()) return { ok: false as const, error: "Email delivery isn't set up." };
   const who = input.inviterEmail ? escapeHtml(input.inviterEmail) : "A teammate";
   const ws = escapeHtml(input.workspaceName);
@@ -156,7 +164,7 @@ export async function sendInviteEmail(input: { to: string; workspaceName: string
       eyebrow: "Invitation",
       eyebrowColor: "#3d6b55",
       title: `Join ${input.workspaceName} on SignalGuard`,
-      body: `<p style="font-size:15px;line-height:1.55;margin:0 0 12px;">${who} invited you to join <strong>${ws}</strong> as ${input.role === "admin" ? "an admin" : "a member"}.</p>
+      body: `<p style="font-size:15px;line-height:1.55;margin:0 0 12px;">${who} invited you to join <strong>${ws}</strong> with the ${escapeHtml(input.roleName)} role.</p>
 <p style="font-size:15px;line-height:1.55;margin:0;">SignalGuard checks that your ad pixels and analytics fire correctly and respect cookie consent, and alerts the team when a checkout stops tracking.</p>`,
       ctaLabel: "Accept invite",
       ctaUrl: input.link,

@@ -8,7 +8,9 @@ export const metadata = { title: "Audit — SignalGuard" };
 
 export default async function DashboardAuditPage({ searchParams }: { searchParams: Promise<{ url?: string }> }) {
   const { url } = await searchParams;
-  const { supabase, workspace } = await getWorkspaceContext();
+  const ctx = await getWorkspaceContext();
+  const { supabase, workspace } = ctx;
+  const canRun = ctx.can("journeys.run");
 
   const { data: runs } = await supabase
     .from("audit_runs")
@@ -28,7 +30,13 @@ export default async function DashboardAuditPage({ searchParams }: { searchParam
           Tests GA4, Google Ads, Meta and TikTok across Pre-Consent, Reject All and Accept All. Results are saved to {workspace.name}.
         </p>
         <div className="relative z-10 mt-6 max-w-[680px]">
-          <HomepageScanner mode="app" initialUrl={url ?? ""} />
+          {canRun ? (
+            <HomepageScanner mode="app" initialUrl={url ?? ""} />
+          ) : (
+            <p className="rounded-[18px] bg-white/15 px-4 py-3 text-[14px] text-white">
+              Your role ({ctx.roleName}) can view audit reports but can't start new audits.
+            </p>
+          )}
         </div>
       </Hero>
 

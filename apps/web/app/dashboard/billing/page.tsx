@@ -8,14 +8,16 @@ import { getSupabaseServiceClient } from "@/lib/supabase";
 import { getWorkspaceContext } from "@/lib/workspace";
 
 const PORTAL_MESSAGES: Record<string, string> = {
-  owner: "Only the workspace owner can manage billing.",
+  denied: "Your role can't manage billing. Ask the workspace owner or someone with billing access.",
   none: "There's no subscription on this workspace yet.",
   error: "Paddle's billing portal couldn't be opened. Try again in a minute.",
 };
 
 export default async function BillingPage({ searchParams }: { searchParams: Promise<{ upgraded?: string; portal?: string }> }) {
   const { upgraded, portal } = await searchParams;
-  const { user, workspace, isOwner } = await getWorkspaceContext();
+  const ctx = await getWorkspaceContext();
+  const { user, workspace } = ctx;
+  const canManageBilling = ctx.can("billing.manage");
   const current = PLAN_LIMITS[workspace.plan_tier];
 
   const service = getSupabaseServiceClient();
@@ -60,7 +62,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
                   ? "Update your card, download invoices or cancel in Paddle's secure customer portal. To change plans, pick one below."
                   : "To update your card, download invoices or cancel, use the “Manage subscription” link in your Paddle receipt email."}
               </p>
-              {portalReady && isOwner && (
+              {portalReady && canManageBilling && (
                 <form action={openBillingPortal}>
                   <button className={primaryButton}>Manage subscription</button>
                 </form>
@@ -73,7 +75,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           currentInterval={workspace.billing_interval}
           subscribed={subscribed}
           pastDue={workspace.billing_status === "past_due"}
-          isOwner={isOwner}
+          canManageBilling={canManageBilling}
           canChangePlan={portalReady}
           prices={checkoutPriceIds()}
           workspaceId={workspace.id}

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { ChevronRight, Clock, Plus, ScanSearch } from "lucide-react";
-import { PLAN_LIMITS, buildDailyHealth, summarizeHealth, type DailyHealthRow } from "@signalguard/core";
+import { PLAN_LIMITS, buildDailyHealth, deniedMessage, isPermission, summarizeHealth, type DailyHealthRow } from "@signalguard/core";
 import { deleteDomain, setJourneyActive } from "@/app/dashboard/actions";
 import { BotProtectionForm, DeployTokenForm, StatusPageForm } from "@/components/dashboard/forms";
 import { ConfirmAction } from "@/components/dashboard/team";
@@ -10,9 +10,20 @@ import { ArrowUpRight, Badge, Card, EmptyState, Hero, Panel, ProgressBar, Sheet,
 import { CATEGORY_LABELS, RUN_TYPE_LABELS, SCHEDULE_LABELS, scoreTone, timeAgo } from "@/lib/format";
 import { getWorkspaceContext } from "@/lib/workspace";
 
-export default async function DomainPage({ params }: { params: Promise<{ id: string }> }) {
+function ReadOnly({ children }: { children: React.ReactNode }) {
+  return <p className="text-[14px] text-ink-secondary">{children}</p>;
+}
+
+export default async function DomainPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ denied?: string }> }) {
   const { id } = await params;
-  const { supabase, workspace, canManage } = await getWorkspaceContext();
+  const { denied } = await searchParams;
+  const ctx = await getWorkspaceContext();
+  const { supabase, workspace } = ctx;
+  const canManageDomain = ctx.can("domains.manage");
+  const canDeleteDomain = ctx.can("domains.delete");
+  const canManageJourneys = ctx.can("journeys.manage");
+  const canRun = ctx.can("journeys.run");
+  const canManageStatus = ctx.can("status_pages.manage");
   const plan = PLAN_LIMITS[workspace.plan_tier];
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "https://signalguard.dev";
 
@@ -25,7 +36,7 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
   if (!domain) notFound();
 
   const [{ data: journeys }, { data: runs }, { data: incidents }, { data: healthRows }] = await Promise.all([
-    supabase.from("journeys").select("id, name, start_url, schedule_preset, is_active, next_run_at").eq("domain_id", id).order("created_at"),
+    supabase.from("journeys").select("id, name, start_url, schedule_preset, is_active, paused_by_plan, next_run_at").eq("domain_id", id).order("created_at"),
     supabase.from("audit_runs").select("id, run_type, status, awaiting_confirmation, health_score, duration_ms, created_at, journey_id, public_slug").eq("domain_id", id).order("created_at", { ascending: false }).limit(15),
     supabase.from("incidents").select("id, severity, category, status, ai_summary, created_at").eq("domain_id", id).neq("status", "resolved").order("created_at", { ascending: false }),
     supabase.rpc("domain_daily_health", { p_domain_id: id, p_days: 30 }),
@@ -36,6 +47,9 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
 
   return (
     <Sheet className="space-y-4">
+      {denied && isPermission(denied) && (
+        <p role="status" className="rounded-[18px] bg-status-warning-bg px-4 py-3 text-[13px] text-status-warning">{deniedMessage(denied)}</p>
+      )}
       <Hero shapesClassName="-top-10 -right-12 h-[210px] w-[270px] lg:block">
         <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[14px] text-white/85">
           <a href="/dashboard" className="hover:text-white">Fleet</a>
@@ -55,13 +69,15 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
           <span className="flex items-center gap-1.5 text-[14px] text-white/85">
             <Clock className="h-4 w-4" /> Verified {timeAgo(domain.last_verified_at)}
           </span>
-          <a href={`/dashboard/audit?url=${encodeURIComponent(`https://${domain.hostname}`)}`} className={whiteButton}>
-            <ScanSearch className="h-4 w-4" /> Run 3-state audit
-          </a>
+          {canRun && (
+            <a href={`/dashboard/audit?url=${encodeURIComponent(`https://${domain.hostname}`)}`} className={whiteButton}>
+              <ScanSearch className="h-4 w-4" /> Run 3-state audit
+            </a>
+          )}
         </div>
       </Hero>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-4">
           {(incidents ?? []).length > 0 && (
             <Panel title="Open incidents" count={(incidents ?? []).length}>
@@ -118,16 +134,27 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
             )}
           </Card>
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Card title="Deploy webhook">
-              {plan.deployWebhooks ? (
+              {plan.deployWebhooks && canManageDomain ? (
                 <DeployTokenForm domainId={domain.id} hasToken={Boolean(domain.webhook_token_hash)} appUrl={appUrl} />
+              ) : plan.deployWebhooks ? (
+                <ReadOnly>{domain.webhook_token_hash ? "A deploy webhook is set up for this domain." : "No deploy webhook yet."} Your role can't change it.</ReadOnly>
               ) : (
                 <p className="text-[14px] text-ink-secondary">Re-verify tracking after every deploy. Available on <a className="font-semibold text-forest underline" href="/dashboard/billing">Agency and Scale</a>.</p>
               )}
             </Card>
             <Card title="Client status page">
-              {plan.statusPages ? (
+              {plan.statusPages && !canManageStatus ? (
+                <ReadOnly>
+                  {domain.public_status_enabled && domain.public_status_slug ? (
+                    <>Live at <a className="font-medium text-forest underline" href={`/status/${workspace.slug}/${domain.public_status_slug}`}>/status/{workspace.slug}/{domain.public_status_slug}</a>.</>
+                  ) : (
+                    "Not published."
+                  )}{" "}
+                  Your role can't change it.
+                </ReadOnly>
+              ) : plan.statusPages ? (
                 <StatusPageForm
                   domainId={domain.id}
                   enabled={domain.public_status_enabled}
@@ -136,11 +163,11 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
                   defaultSlug={domain.hostname.replace(/^www\./, "").split(".")[0] ?? "client"}
                 />
               ) : null}
-              {plan.statusPages ? (
+              {plan.statusPages && canManageStatus ? (
                 <p className="mt-3 text-[12px] text-ink-tertiary">
                   {workspace.brand_logo_url ? "Your logo shows at the top of the page." : <>Add your logo in <a href="/dashboard/settings" className="font-medium text-forest underline">Settings</a> to brand the page.</>}
                 </p>
-              ) : (
+              ) : plan.statusPages ? null : (
                 <p className="text-[14px] text-ink-secondary">Share a branded, read-only health page with clients. Available on <a className="font-semibold text-forest underline" href="/dashboard/billing">Agency and Scale</a>.</p>
               )}
             </Card>
@@ -148,16 +175,22 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
 
           <section id="bot-protection" className="scroll-mt-6">
             <Card title="Bot protection">
-              <BotProtectionForm
-                domainId={domain.id}
-                userAgent={domain.custom_user_agent}
-                headerKey={domain.custom_header_key}
-                canGenerate={plan.activeJourneys > 0}
-              />
+              {canManageDomain ? (
+                <BotProtectionForm
+                  domainId={domain.id}
+                  userAgent={domain.custom_user_agent}
+                  headerKey={domain.custom_header_key}
+                  canGenerate={plan.activeJourneys > 0}
+                />
+              ) : (
+                <ReadOnly>
+                  {domain.custom_header_key ? "An allowlist header is set up, so the store's firewall can let SignalGuard through." : "No allowlist header is set up."} Your role can't change it.
+                </ReadOnly>
+              )}
             </Card>
           </section>
 
-          {canManage && (
+          {canDeleteDomain && (
             <div className="px-1">
               <ConfirmAction
                 action={deleteDomain}
@@ -173,9 +206,11 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
         <aside className="space-y-3 self-start rounded-[var(--radius-tile)] bg-well p-3 sm:p-4">
           <div className="flex items-center justify-between px-1">
             <h2 className="text-[17px] font-semibold">Journeys</h2>
-            <a href={`/dashboard/domains/${domain.id}/journeys/new`} className={primaryButton}>
-              <Plus className="h-4 w-4" /> New journey
-            </a>
+            {canManageJourneys && (
+              <a href={`/dashboard/domains/${domain.id}/journeys/new`} className={primaryButton}>
+                <Plus className="h-4 w-4" /> New journey
+              </a>
+            )}
           </div>
           {(journeys ?? []).length === 0 ? (
             <EmptyState title="No journeys yet" body="A journey replays Add to Cart and Checkout on a schedule and checks every pixel's parameters." />
@@ -191,16 +226,18 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
                       <a href={`/dashboard/domains/${domain.id}/journeys/${j.id}`} className="block truncate text-[15px] font-semibold hover:underline">{j.name}</a>
                       <p className={`truncate text-[12px] ${j.is_active ? "text-ink-primary/70" : "text-ink-tertiary"}`}>{j.start_url}</p>
                       <p className={`mt-1 text-[12px] ${j.is_active ? "text-ink-primary/80" : "text-ink-tertiary"}`}>
-                        {SCHEDULE_LABELS[j.schedule_preset] ?? j.schedule_preset} · {j.is_active ? (new Date(j.next_run_at).getTime() <= Date.now() ? "next run due now" : `next run ${timeAgo(j.next_run_at)}`) : "paused"}
+                        {SCHEDULE_LABELS[j.schedule_preset] ?? j.schedule_preset} · {j.is_active ? (new Date(j.next_run_at).getTime() <= Date.now() ? "next run due now" : `next run ${timeAgo(j.next_run_at)}`) : j.paused_by_plan ? "paused by plan limit" : "paused"}
                       </p>
                     </div>
-                    <form action={setJourneyActive}>
-                      <input type="hidden" name="journey_id" value={j.id} />
-                      <input type="hidden" name="active" value={String(!j.is_active)} />
-                      <button className="rounded-full bg-white/80 px-3 py-1 text-[12px] font-medium text-ink-primary hover:bg-white">
-                        {j.is_active ? "Pause" : "Resume"}
-                      </button>
-                    </form>
+                    {canManageJourneys && (
+                      <form action={setJourneyActive}>
+                        <input type="hidden" name="journey_id" value={j.id} />
+                        <input type="hidden" name="active" value={String(!j.is_active)} />
+                        <button className="rounded-full bg-white/80 px-3 py-1 text-[12px] font-medium text-ink-primary hover:bg-white">
+                          {j.is_active ? "Pause" : "Resume"}
+                        </button>
+                      </form>
+                    )}
                   </div>
                 </li>
               ))}

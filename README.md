@@ -38,7 +38,7 @@ pnpm --filter @signalguard/web dev
 ## Deployment order
 
 1. **Supabase**
-   - Apply the migrations in order, `0001` to `0007` in `supabase/migrations/`. Migration `0002` needs the `pg_cron` and `pg_net` extensions. Migration `0007` adds team roles, invites and seat limits, the daily health function behind the 30-day trends, and the public `brand-logos` Storage bucket (512 KB, PNG/JPEG/WebP) that only server code writes to.
+   - Apply the migrations in order, `0001` to `0008` in `supabase/migrations/`. Migration `0002` needs the `pg_cron` and `pg_net` extensions. Migration `0007` adds team invites and seat limits, the daily health function behind the 30-day trends, and the public `brand-logos` Storage bucket (512 KB, PNG/JPEG/WebP) that only server code writes to. Migration `0008` replaces fixed roles with permission-based roles (see **Teams and roles**), moves `pg_net` into the `extensions` schema, and adds `apply_plan_entitlements()`, which the Paddle webhook calls to pause and resume monitoring when the plan changes.
    - Before applying `0002`, add two Vault secrets: `sg_app_url` (for example `https://signalguard.dev`) and `sg_cron_secret` (the same value as `CRON_SECRET` in Vercel).
    - Configure Google OAuth and Magic Link. Set the Site URL to the app URL and add `<app-url>/auth/callback` to the allowed redirect URLs.
    - For real customers, point Auth → SMTP at Resend: Supabase's built-in mailer only sends a few emails an hour, and only to your own team.
@@ -54,15 +54,28 @@ pnpm --filter @signalguard/web dev
    - Put the six checkout prices in `NEXT_PUBLIC_PADDLE_PRICE_*` and `NEXT_PUBLIC_PADDLE_PRICE_*_ANNUAL`, and list both of a plan's prices, comma-separated, in its `PADDLE_PRICE_IDS_*`.
    - Add a server-side `PADDLE_API_KEY`. It lets **Manage subscription** open Paddle's customer portal and lets subscribers switch plan or billing period in place (Paddle prorates the difference). Without it, subscribers see that plan changes aren't available, and never a second checkout. `NEXT_PUBLIC_PADDLE_ENV=sandbox` makes it use the sandbox API.
 
-## Teams
+## Teams and roles
 
-Owners and admins invite people from **Team**. Each invite is a single-use link that lasts 7 days and only works for the invited email address; it is also emailed when Resend is configured. Roles:
+People with the **Invite people** permission invite from **Team**. Each invite is a single-use link that lasts 7 days and only works for the invited email address; it is also emailed when Resend is configured.
 
-| Role | Can |
+Access is permission-based: a role is a named set of permissions, and every action in the app checks one.
+
+| Area | Permissions |
 | --- | --- |
-| Owner | Everything, including billing and transferring ownership |
-| Admin | Settings, alerts, logo, the team and deleting domains; no billing |
-| Member | Domains, journeys, incidents and status pages |
+| Monitoring | Add and configure domains · Delete domains · Build and edit journeys · Run journeys and audits · Handle incidents |
+| Clients | Publish client status pages |
+| Workspace | Edit workspace settings · Manage alerts · Manage billing |
+| Team | Invite people · Manage members · Manage roles |
+
+The owner has every permission and is the only person who can transfer ownership. Built-in roles:
+
+| Role | Permissions |
+| --- | --- |
+| Admin | Everything except billing |
+| Member | Domains (not deleting them), journeys, running audits, incidents and status pages |
+| Viewer | None: sees every domain, run, incident and report, and gets alerts |
+
+On Agency and Scale, people with **Manage roles** create custom roles under **Team → Roles & permissions**, from scratch or by duplicating a built-in role. Nobody can create, edit or assign a role, or invite someone with one, that has a permission they don't have themselves. Deleting a role moves its people and open invites to a role you pick. Row-level security in the database enforces the same permissions, so the API can't be used to get around the interface.
 
 Seats (members plus open invites) are 1 on Free and Site, 5 on Agency and 15 on Scale, enforced in the database. After a downgrade nobody is removed, but no one new can join until the team is within the limit.
 
@@ -96,4 +109,4 @@ Release 1.1 (launch-ready) is done. Monitoring closes the loop: a failing run is
 
 Release 1.2 (agency) is done: team invites with owner, admin and member roles and per-plan seats; the agency's logo on client status pages and the Monday digest; a 30-day health trend on every domain, journey and status page; and annual billing, with in-place plan changes for subscribers.
 
-Next: Release 1.3 (product analytics, help center, claimable reports, region labels on scores). See [docs/PRODUCT-PLAN.md](docs/PRODUCT-PLAN.md) for the plan and [docs/ROADMAP.md](docs/ROADMAP.md) for the build history.
+Release 1.3 is in progress. Done so far: permission-based roles with custom roles; a dashboard that fills the screen edge to edge; monitoring that resumes by itself when a workspace upgrades again after a downgrade; and the Supabase security advisor findings fixed. Still to come: branded email through Resend, Google sign-in, claimable reports, region labels on scores, a help center and product analytics. See [docs/PRODUCT-PLAN.md](docs/PRODUCT-PLAN.md) for the plan and [docs/ROADMAP.md](docs/ROADMAP.md) for the build history.

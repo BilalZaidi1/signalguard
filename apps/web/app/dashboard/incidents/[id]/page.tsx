@@ -13,7 +13,9 @@ function payloadView(run: { consent_results: unknown; findings_json: unknown } |
 
 export default async function IncidentPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { supabase, workspace } = await getWorkspaceContext();
+  const ctx = await getWorkspaceContext();
+  const { supabase, workspace } = ctx;
+  const canManageIncidents = ctx.can("incidents.manage");
   const { data: incident } = await supabase
     .from("incidents")
     .select("*, domains(hostname), journeys(name)")
@@ -47,7 +49,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
           <div className="flex items-center gap-2">
             <Badge value={incident.severity} />
             <Badge value={incident.status} />
-            {(incident.status === "open" ? (["resolve", "mute"] as const) : incident.status === "muted" ? (["resolve", "reopen"] as const) : (["reopen"] as const))
+            {canManageIncidents && (incident.status === "open" ? (["resolve", "mute"] as const) : incident.status === "muted" ? (["resolve", "reopen"] as const) : (["reopen"] as const))
               .map((a) => (
                 <form key={a} action={updateIncidentStatus}>
                   <input type="hidden" name="incident_id" value={incident.id} />

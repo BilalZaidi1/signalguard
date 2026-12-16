@@ -20,7 +20,7 @@ export interface PlanPickerProps {
   /** True when the workspace has a live Paddle subscription, so plan changes go through Paddle instead of a new checkout. */
   subscribed: boolean;
   pastDue: boolean;
-  isOwner: boolean;
+  canManageBilling: boolean;
   canChangePlan: boolean;
   prices: Record<PaidTier, Partial<Record<BillingInterval, string>>>;
   workspaceId: string;
@@ -108,7 +108,7 @@ function PlanAction({
   const note = (text: string) => <p className="py-2 text-center text-[13px] text-ink-tertiary">{text}</p>;
 
   if (isCurrent) return note(picker.subscribed ? "Your current plan" : "Current plan");
-  if (!picker.isOwner) return note("Only the workspace owner can change the plan.");
+  if (!picker.canManageBilling) return note("Your role can't change the plan. Ask the workspace owner or someone with billing access.");
   if (!picker.subscribed) {
     return <PaddleCheckoutButton priceId={priceId} workspaceId={picker.workspaceId} email={picker.email} label={`Choose ${label}`} />;
   }

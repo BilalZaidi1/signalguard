@@ -22,7 +22,7 @@ function RailLink({ href, label, Icon, active, badge }: { href: string; label: s
       title={label}
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={`group relative flex h-11 w-11 items-center justify-center rounded-full transition-colors ${
+      className={`group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors md:h-11 md:w-11 ${
         active ? "bg-sage-soft text-forest" : "text-ink-secondary hover:bg-subtle hover:text-ink-primary"
       }`}
     >
@@ -46,9 +46,9 @@ export function NavRail({ initials, openIncidents }: { initials: string; openInc
   return (
     <nav
       aria-label="Dashboard"
-      className="flex items-center gap-2 border-b border-border-hairline px-3 py-2 md:h-full md:w-[76px] md:flex-col md:border-r md:border-b-0 md:px-0 md:py-5"
+      className="sticky top-0 z-30 flex shrink-0 items-center gap-2 overflow-x-auto border-b border-border-hairline bg-frame px-3 py-2 md:h-dvh md:w-[76px] md:flex-col md:overflow-x-visible md:overflow-y-auto md:border-r md:border-b-0 md:px-0 md:py-5"
     >
-      <a href="/dashboard" aria-label="SignalGuard home" className="md:mb-3">
+      <a href="/dashboard" aria-label="SignalGuard home" className="hidden shrink-0 md:mb-3 md:block">
         <LogoMark size={46} />
       </a>
       <div className="flex gap-1.5 md:flex-col md:border-b md:border-border-hairline md:pb-3">
@@ -63,11 +63,11 @@ export function NavRail({ initials, openIncidents }: { initials: string; openInc
       </div>
       <div className="ml-auto flex items-center gap-1.5 md:mt-auto md:ml-0 md:flex-col">
         <form action="/auth/signout" method="post">
-          <button title="Sign out" aria-label="Sign out" className="flex h-11 w-11 items-center justify-center rounded-full text-ink-secondary hover:bg-subtle hover:text-ink-primary">
+          <button title="Sign out" aria-label="Sign out" className="flex h-10 w-10 shrink-0 items-center md:h-11 md:w-11 justify-center rounded-full text-ink-secondary hover:bg-subtle hover:text-ink-primary">
             <LogOut className="h-[20px] w-[20px]" strokeWidth={1.7} />
           </button>
         </form>
-        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-sage-soft text-[14px] font-semibold text-forest" aria-hidden="true">
+        <span className="hidden h-11 w-11 items-center justify-center rounded-full bg-sage-soft text-[14px] font-semibold text-forest md:flex" aria-hidden="true">
           {initials}
         </span>
       </div>

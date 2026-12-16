@@ -4,13 +4,14 @@ import { nanoid } from "nanoid";
 import { z } from "zod";
 import {
   assertPublicHostnameDns,
+  deniedMessage,
   normalizeAndValidateTargetUrl,
   SsrfValidationError,
 } from "@signalguard/core";
 import { getSupabaseServiceClient } from "@/lib/supabase";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { enforcePublicIpRateLimit, signStreamToken } from "@/lib/security";
-import { WORKSPACE_COOKIE } from "@/lib/workspace";
+import { WORKSPACE_COOKIE, permissionsInWorkspace } from "@/lib/workspace";
 
 const RequestSchema = z.object({
   target_url: z.string().min(3).max(2048),
@@ -42,6 +43,9 @@ export async function POST(req: NextRequest) {
   const selectedId = (await cookies()).get(WORKSPACE_COOKIE)?.value;
   const workspace = workspaces?.find((w) => w.id === selectedId) ?? workspaces?.[0];
   if (!workspace) return fail(403, "ERR_NO_WORKSPACE", "Create a workspace first.", requestId);
+  if (!(await permissionsInWorkspace(supabase, user.id, workspace.id)).includes("journeys.run")) {
+    return fail(403, "ERR_FORBIDDEN", deniedMessage("journeys.run"), requestId);
+  }
 
   const parsed = RequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail(400, "ERR_INVALID_URL", "Enter a valid public website URL (e.g., https://store.com).", requestId);

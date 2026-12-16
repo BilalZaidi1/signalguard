@@ -34,11 +34,14 @@ const ACTION_LABELS: Record<string, string> = { click: "Click", fill: "Type", se
 
 export default async function JourneyPage({ params }: { params: Promise<{ id: string; jid: string }> }) {
   const { id, jid } = await params;
-  const { supabase, workspace } = await getWorkspaceContext();
+  const ctx = await getWorkspaceContext();
+  const { supabase, workspace } = ctx;
+  const canManageJourneys = ctx.can("journeys.manage");
+  const canRun = ctx.can("journeys.run");
 
   const { data: journey } = await supabase
     .from("journeys")
-    .select("id, name, start_url, proxy_region, schedule_preset, is_active, next_run_at, steps_json, baseline_assertions, created_at, domain_id, domains(id, hostname, is_paused_by_plan)")
+    .select("id, name, start_url, proxy_region, schedule_preset, is_active, paused_by_plan, next_run_at, steps_json, baseline_assertions, created_at, domain_id, domains(id, hostname, is_paused_by_plan)")
     .eq("id", jid)
     .eq("domain_id", id)
     .eq("workspace_id", workspace.id)
@@ -93,7 +96,7 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
         <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[14px] text-white/90">
           <span className="inline-flex items-center gap-1.5">
             <span className={`h-2 w-2 rounded-full ${journey.is_active ? "bg-mustard" : "bg-white/50"}`} aria-hidden="true" />
-            {journey.is_active ? "Monitoring" : "Paused"}
+            {journey.is_active ? "Monitoring" : journey.paused_by_plan ? "Paused by plan limit" : "Paused"}
           </span>
           <span className="inline-flex items-center gap-1.5"><Repeat className="h-4 w-4" /> {SCHEDULE_LABELS[journey.schedule_preset] ?? journey.schedule_preset}</span>
           <span className="inline-flex items-center gap-1.5"><Globe2 className="h-4 w-4" /> {REGION_LABELS[journey.proxy_region] ?? journey.proxy_region} browser</span>
@@ -104,19 +107,23 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
           )}
           {passRate !== null && <span>{passRate}% of the last {settled.length} runs passed</span>}
         </div>
-        <div className="mt-5 flex flex-wrap items-center gap-3">
-          <RunNowButton journeyId={journey.id} disabledReason={disabledReason} />
-          <form action={setJourneyActive}>
-            <input type="hidden" name="journey_id" value={journey.id} />
-            <input type="hidden" name="active" value={String(!journey.is_active)} />
-            <button className="rounded-full border border-white/40 px-4 py-2 text-[14px] font-medium text-white hover:bg-white/10">
-              {journey.is_active ? "Pause monitoring" : "Resume monitoring"}
-            </button>
-          </form>
-        </div>
+        {(canRun || canManageJourneys) && (
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            {canRun && <RunNowButton journeyId={journey.id} disabledReason={disabledReason} />}
+            {canManageJourneys && (
+              <form action={setJourneyActive}>
+                <input type="hidden" name="journey_id" value={journey.id} />
+                <input type="hidden" name="active" value={String(!journey.is_active)} />
+                <button className="rounded-full border border-white/40 px-4 py-2 text-[14px] font-medium text-white hover:bg-white/10">
+                  {journey.is_active ? "Pause monitoring" : "Resume monitoring"}
+                </button>
+              </form>
+            )}
+          </div>
+        )}
       </Hero>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 space-y-4">
           {(incidents ?? []).length > 0 && (
             <Panel title="Open incidents" count={(incidents ?? []).length}>
@@ -185,7 +192,7 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
             )}
           </Card>
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Card title={`Steps (${steps.length})`}>
               <ol className="space-y-3">
                 <li className="flex gap-3 text-[14px]">
@@ -231,19 +238,30 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
 
         <aside className="space-y-4 self-start">
           <Card title="Settings">
-            <JourneySettingsForm
-              journeyId={journey.id}
-              name={journey.name}
-              startUrl={journey.start_url}
-              schedule={journey.schedule_preset}
-              region={journey.proxy_region}
-            />
+            {canManageJourneys ? (
+              <JourneySettingsForm
+                journeyId={journey.id}
+                name={journey.name}
+                startUrl={journey.start_url}
+                schedule={journey.schedule_preset}
+                region={journey.proxy_region}
+              />
+            ) : (
+              <dl className="space-y-2 text-[14px]">
+                <div><dt className="text-[12px] text-ink-tertiary">Schedule</dt><dd>{SCHEDULE_LABELS[journey.schedule_preset] ?? journey.schedule_preset}</dd></div>
+                <div><dt className="text-[12px] text-ink-tertiary">Browser region</dt><dd>{REGION_LABELS[journey.proxy_region] ?? journey.proxy_region}</dd></div>
+                <div><dt className="text-[12px] text-ink-tertiary">Start URL</dt><dd className="break-all">{journey.start_url}</dd></div>
+                <p className="pt-1 text-[13px] text-ink-secondary">Your role can't change journey settings.</p>
+              </dl>
+            )}
           </Card>
           <Card>
             <p className="text-[13px] text-ink-secondary">Created {timeAgo(journey.created_at)}.</p>
-            <div className="mt-3">
-              <DeleteJourneyButton journeyId={journey.id} name={journey.name} />
-            </div>
+            {canManageJourneys && (
+              <div className="mt-3">
+                <DeleteJourneyButton journeyId={journey.id} name={journey.name} />
+              </div>
+            )}
           </Card>
         </aside>
       </div>

@@ -276,5 +276,5 @@ export const whiteButton =
 
 /** The light sheet that holds a page's content inside the app frame. */
 export function Sheet({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-[var(--radius-panel)] bg-[#f8f8f6] p-3 sm:p-4 ${className}`}>{children}</div>;
+  return <div className={className}>{children}</div>;
 }

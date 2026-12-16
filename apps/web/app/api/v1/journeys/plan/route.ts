@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { PLAN_LIMITS, urlBelongsToDomain } from "@signalguard/core";
+import { PLAN_LIMITS, deniedMessage, urlBelongsToDomain } from "@signalguard/core";
 import { decryptSecret } from "@/lib/crypto";
 import { enforcePublicIpRateLimit, signInternalRequest } from "@/lib/security";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { permissionsInWorkspace } from "@/lib/workspace";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -37,6 +38,9 @@ export async function POST(req: NextRequest) {
     .eq("id", parsed.data.domain_id)
     .maybeSingle();
   if (!domain) return fail("NOT_FOUND", "Domain not found.", 404);
+  if (!(await permissionsInWorkspace(supabase, user.id, domain.workspace_id)).includes("journeys.manage")) {
+    return fail("FORBIDDEN", deniedMessage("journeys.manage"), 403);
+  }
 
   const tier = (domain.workspaces as unknown as { plan_tier: keyof typeof PLAN_LIMITS } | null)?.plan_tier ?? "free";
   if (PLAN_LIMITS[tier].activeJourneys === 0) return fail("PLAN_REQUIRED", "Journeys start on the Site plan.", 403);

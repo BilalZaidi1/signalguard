@@ -44,7 +44,10 @@ Priority: **P0** blocks taking money from real customers, **P1** hurts activatio
 | Billing | Annual plans (2 months free) | Cash up front, lower churn | P2 | 1.2 ✅ |
 | Billing | Subscribers could open a second checkout to change plan | Double billing | P0 | 1.2 ✅ |
 | Billing | Webhook mapped unknown prices to Free, and reset past-due on any update | A config slip downgrades payers; dunning clock restarts | P0 | 1.2 ✅ |
-| Billing | Upgrading again doesn't re-activate journeys a downgrade paused | Monitoring stays off until turned back on by hand | P2 | 1.3 |
+| Billing | Upgrading again doesn't re-activate journeys a downgrade paused | Monitoring stays off until turned back on by hand | P2 | 1.3 ✅ |
+| Team | Fixed owner/admin/member roles | Agencies need client-lead and read-only roles | P1 | 1.3 ✅ |
+| Security | Supabase advisor: role helpers callable by any user, `pg_net` in `public`, tables with no policies | Smaller attack surface; a clean advisor report | P2 | 1.3 ✅ |
+| UI | Dashboard drawn as a framed demo with margins around it | Wastes screen space and reads as a mockup | P2 | 1.3 ✅ |
 | Billing | 7-day trial on Site and Agency | Lets buyers see a live journey before paying | P2 | Decision |
 | Growth | Product analytics (PRD §11 funnel) | Can't improve what isn't measured | P2 | 1.3 |
 | Growth | Help center: allowlisting, findings, Consent Mode codes | Fewer support emails, SEO | P2 | 1.3 |
@@ -73,12 +76,24 @@ Success measures: alert delivered within 3 minutes of a confirmed failure; signu
 4. **30-day trend.** One bar per UTC day on each domain, journey and client status page, coloured by the day's worst confirmed result, with a legend, tooltips, keyboard focus and a daily breakdown table.
 5. **Annual billing.** Monthly/Annual switch on the homepage pricing and the billing page ($390, $990, $1,990 a year). Subscribers switch plan or period in place through Paddle with proration, with warnings before a downgrade pauses domains or turns off status pages; they never get a second checkout. The webhook stores the billing period, keeps the past-due clock running during dunning, and refuses unknown prices with a 503 so Paddle retries instead of downgrading anyone.
 
-## Release 1.3: growth
+## Release 1.3: growth (in progress)
 
+Shipped:
+
+1. **Permission-based roles.** Twelve permissions in four groups (monitoring, clients, workspace, team). Built-in Admin, Member and Viewer roles, plus custom roles on Agency and Scale (up to 20 per workspace). Nobody can grant, assign or invite with more access than their own. Row-level security checks the same permissions, and the old role helper functions are no longer callable from the browser.
+2. **Plan changes pause and resume monitoring.** `apply_plan_entitlements()` runs on every plan change: a downgrade pauses the newest domains and journeys over the limit and turns status pages off below Agency; an upgrade resumes what the plan paused, oldest first. Journeys someone paused by hand stay paused.
+3. **Advisor fixes.** `pg_net` moved to `extensions`; invites, rate limits and Paddle events have explicit server-only policies; `TRUNCATE` revoked from browser roles.
+4. **Full-screen dashboard.** The sidebar runs the full height of the window and the content fills the rest, with no frame or outer margins.
+
+Still to do:
+
+- Branded email through Resend (alerts, digests, invites, and Supabase sign-in emails), and Google sign-in.
 - Product analytics on the PRD funnel (`public_audit_completed` → `workspace_created` → `journey_baseline_locked` → `paddle_checkout_completed`), server-side and cookieless so SignalGuard's own site needs no consent banner.
 - Help center and changelog.
 - Claim a free report into a workspace; region-aware score labels.
 - EU-egress CMP canary.
+
+Not in this release: the back office (admin console). It will be planned separately.
 
 ## Decisions for the founder
 

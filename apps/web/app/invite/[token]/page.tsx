@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { ROLE_DESCRIPTIONS } from "@signalguard/core";
 import { JoinWorkspaceButton } from "@/components/dashboard/team";
 import { Hero, primaryButton, secondaryButton } from "@/components/dashboard/ui";
 import { SiteNav } from "@/components/site/SiteNav";
@@ -68,8 +67,8 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   );
   const roleLine = (
     <p className="text-[14px] text-ink-secondary">
-      You'll join as <span className="font-semibold text-ink-primary">{invite.role === "admin" ? "an admin" : "a member"}</span>:{" "}
-      {ROLE_DESCRIPTIONS[invite.role].charAt(0).toLowerCase() + ROLE_DESCRIPTIONS[invite.role].slice(1)}
+      You'll join with the <span className="font-semibold text-ink-primary">{invite.role_name}</span> role
+      {invite.role_description ? `: ${invite.role_description.charAt(0).toLowerCase()}${invite.role_description.slice(1)}` : "."}
     </p>
   );
 

@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { PLAN_LIMITS } from "@signalguard/core";
 import { JourneyBuilder } from "@/components/dashboard/JourneyBuilder";
 import { EmptyState, Hero, Sheet, primaryButton } from "@/components/dashboard/ui";
@@ -7,7 +7,9 @@ import { getWorkspaceContext } from "@/lib/workspace";
 
 export default async function NewJourneyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { supabase, workspace } = await getWorkspaceContext();
+  const ctx = await getWorkspaceContext();
+  const { supabase, workspace } = ctx;
+  if (!ctx.can("journeys.manage")) redirect(`/dashboard/domains/${id}?denied=journeys.manage`);
   const { data: domain } = await supabase.from("domains").select("id, hostname").eq("id", id).eq("workspace_id", workspace.id).maybeSingle();
   if (!domain) notFound();
 

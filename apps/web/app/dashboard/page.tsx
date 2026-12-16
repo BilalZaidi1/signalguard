@@ -52,7 +52,10 @@ function firstName(workspaceName: string, email: string | undefined) {
 }
 
 export default async function FleetPage({ searchParams }: { searchParams: Promise<{ add?: string; joined?: string }> }) {
-  const { supabase, user, workspace } = await getWorkspaceContext();
+  const ctx = await getWorkspaceContext();
+  const { supabase, user, workspace } = ctx;
+  const canAddDomain = ctx.can("domains.manage");
+  const canRun = ctx.can("journeys.run");
   const { add, joined } = await searchParams;
   const pendingHost = normalizeHostname(add ?? (await cookies()).get("sg_add_domain")?.value ?? "") ?? undefined;
   const plan = PLAN_LIMITS[workspace.plan_tier];
@@ -161,7 +164,7 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
       <PageHeader eyebrow="Welcome back," title={firstName(workspace.name, user.email)} />
 
       <Sheet>
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
           {/* Left column */}
           <div className="min-w-0 space-y-4">
             <Hero>
@@ -251,6 +254,7 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
 
             {plan.domains > 0 && (
               <Panel title="Monitored domains" count={`${domains.length} domain${domains.length === 1 ? "" : "s"}`}>
+                {canAddDomain && (
                 <div id="add-domain" className="mb-3 scroll-mt-6">
                   <AddDomainForm disabled={atLimit} defaultHostname={pendingHost} />
                   {atLimit && (
@@ -259,10 +263,11 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
                     </p>
                   )}
                 </div>
+                )}
                 {domains.length === 0 ? (
-                  <EmptyState title="No domains yet" body="Add a client or store domain above, then set up its checkout journey." />
+                  <EmptyState title="No domains yet" body={canAddDomain ? "Add a client or store domain above, then set up its checkout journey." : "Domains your team adds will appear here."} />
                 ) : (
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 min-[1800px]:grid-cols-4">
                     {domains.map((d) => (
                       <DomainCard key={d.id} d={d} open={openByDomain.get(d.id) ?? 0} recent={recentByDomain.get(d.id) ?? []} />
                     ))}
@@ -285,10 +290,14 @@ export default async function FleetPage({ searchParams }: { searchParams: Promis
             </div>
             <WeekStrip week={week} />
             <div className="flex items-center justify-between gap-2 px-1">
-              <a href="/dashboard/audit" className="inline-flex items-center gap-1.5 text-[14px] font-medium text-ink-primary hover:text-forest">
-                <ScanSearch className="h-4 w-4" /> Run an audit
-              </a>
-              {plan.domains > 0 && (
+              {canRun ? (
+                <a href="/dashboard/audit" className="inline-flex items-center gap-1.5 text-[14px] font-medium text-ink-primary hover:text-forest">
+                  <ScanSearch className="h-4 w-4" /> Run an audit
+                </a>
+              ) : (
+                <span />
+              )}
+              {plan.domains > 0 && canAddDomain && (
                 <a href="#add-domain" className={primaryButton}>
                   <Plus className="h-4 w-4" /> Add domain
                 </a>

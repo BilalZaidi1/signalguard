@@ -22,21 +22,6 @@ export const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
   scale: { label: "Scale", priceUsdMonthly: 199, priceUsdAnnual: 1990, domains: 30, activeJourneys: 100, seats: 15, deployWebhooks: true, statusPages: true },
 };
 
-export type WorkspaceRole = "owner" | "admin" | "member";
-
-export const ROLE_LABELS: Record<WorkspaceRole, string> = { owner: "Owner", admin: "Admin", member: "Member" };
-
-export const ROLE_DESCRIPTIONS: Record<WorkspaceRole, string> = {
-  owner: "Everything, including billing.",
-  admin: "Settings, alerts, branding and the team. No billing.",
-  member: "Domains, journeys, incidents and status pages.",
-};
-
-/** Owners and admins manage settings, alerts, branding and the team. */
-export function canManageWorkspace(role: WorkspaceRole | null | undefined): boolean {
-  return role === "owner" || role === "admin";
-}
-
 /** Normalise user input like "https://Shop.Example.com/path" to "shop.example.com". Returns null if invalid. */
 export function normalizeHostname(input: string): string | null {
   const raw = input.trim().toLowerCase();

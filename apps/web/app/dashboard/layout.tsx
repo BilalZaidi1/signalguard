@@ -24,11 +24,10 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   ]);
 
   return (
-    <div className="min-h-screen p-2 sm:p-4 lg:p-6">
-      <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-[1440px] flex-col overflow-hidden rounded-[32px] bg-frame shadow-[0_24px_60px_-30px_rgb(0_0_0/0.25)] md:flex-row lg:min-h-[calc(100vh-3rem)]">
-        <NavRail initials={initialsOf(user.email ?? workspace.name)} openIncidents={openIncidents ?? 0} />
-        <div className="min-w-0 flex-1 bg-well md:rounded-l-[28px]">
-          <div className="flex flex-wrap items-center justify-end gap-2 px-5 pt-4 sm:px-8">
+    <div className="flex min-h-dvh flex-col bg-shell md:flex-row">
+      <NavRail initials={initialsOf(user.email ?? workspace.name)} openIncidents={openIncidents ?? 0} />
+      <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-shell/90 px-4 py-3 backdrop-blur-md sm:px-6 md:sticky md:top-0 md:z-20 lg:px-8">
             {workspaces.length > 1 ? (
               <form action={switchWorkspace} className="flex items-center gap-1 rounded-full bg-surface p-1 pl-3">
                 <select name="workspace_id" defaultValue={workspace.id} aria-label="Workspace" className="min-w-0 bg-transparent text-[13px] font-medium outline-none">
@@ -37,7 +36,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
                 <button className="rounded-full bg-subtle px-3 py-1 text-[12px] font-medium">Switch</button>
               </form>
             ) : (
-              <span className="rounded-full bg-surface px-3.5 py-1.5 text-[13px] font-medium text-ink-primary">{workspace.name}</span>
+              <span className="truncate text-[15px] font-semibold text-ink-primary">{workspace.name}</span>
             )}
             <a href="/dashboard/billing" className="rounded-full bg-surface px-3.5 py-1.5 text-[13px] font-medium text-ink-secondary hover:text-ink-primary">
               {plan.label} plan
@@ -45,12 +44,12 @@ export default async function DashboardLayout({ children }: { children: ReactNod
                 <span className="ml-1 font-semibold text-status-critical">· {workspace.billing_status.replace("_", " ")}</span>
               )}
             </a>
-          </div>
-          <main className="px-4 pt-2 pb-8 sm:px-8">
+          </header>
+          <main className="flex-1 px-4 pt-5 pb-10 sm:px-6 lg:px-8">
             {invites.map((i) => (
               <div key={i.id} className="mb-3 flex flex-wrap items-center gap-3 rounded-[22px] bg-sage-soft px-5 py-3">
                 <p className="min-w-0 flex-1 text-[14px] text-ink-primary">
-                  You've been invited to join <span className="font-semibold">{i.workspace_name}</span> as {i.role === "admin" ? "an admin" : "a member"}.
+                  You've been invited to join <span className="font-semibold">{i.workspace_name}</span> with the {i.role_name} role.
                 </p>
                 <JoinWorkspaceButton inviteId={i.id} label="Join" />
                 <form action={declineInvite}>
@@ -61,7 +60,6 @@ export default async function DashboardLayout({ children }: { children: ReactNod
             ))}
             {children}
           </main>
-        </div>
       </div>
     </div>
   );

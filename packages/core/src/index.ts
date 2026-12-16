@@ -7,6 +7,7 @@ export * from "./security/ssrf.ts";
 export * from "./scoring/assertions.ts";
 export * from "./scheduling/schedule.ts";
 export * from "./plans.ts";
+export * from "./permissions.ts";
 export * from "./health/daily-health.ts";
 export * from "./journeys/baseline.ts";
 export * from "./journeys/schema.ts";

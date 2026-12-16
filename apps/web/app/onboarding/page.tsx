@@ -36,7 +36,7 @@ export default async function OnboardingPage() {
                     {invites.map((i) => (
                       <li key={i.id} className="rounded-[16px] bg-subtle p-4">
                         <p className="text-[14px] text-ink-primary">
-                          Join <span className="font-semibold">{i.workspace_name}</span> as {i.role === "admin" ? "an admin" : "a member"}.
+                          Join <span className="font-semibold">{i.workspace_name}</span> with the {i.role_name} role.
                         </p>
                         <div className="mt-3 flex flex-wrap items-start gap-2">
                           <JoinWorkspaceButton inviteId={i.id} label={`Join ${i.workspace_name}`} />

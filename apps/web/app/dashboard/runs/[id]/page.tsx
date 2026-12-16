@@ -208,7 +208,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
       )}
 
       {(heals.length > 0 || consoleErrors.length > 0) && (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {heals.length > 0 && (
             <Card title="Selectors repaired automatically">
               <ul className="space-y-3">

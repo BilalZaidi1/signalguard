@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAN_LIMITS, buildDailyHealth, canManageWorkspace, summarizeHealth, type DailyHealthRow } from "../index.ts";
+import { PLAN_LIMITS, buildDailyHealth, summarizeHealth, type DailyHealthRow } from "../index.ts";
 
 const now = new Date("2026-12-16T15:00:00Z");
 const row = (day: string, p: Partial<DailyHealthRow>): DailyHealthRow => ({
@@ -71,14 +71,11 @@ describe("summarizeHealth", () => {
   });
 });
 
-describe("plans and roles", () => {
+describe("plans", () => {
   it("prices annual plans at ten months", () => {
     for (const p of Object.values(PLAN_LIMITS)) expect(p.priceUsdAnnual).toBe(p.priceUsdMonthly * 10);
   });
   it("gives teams to Agency and Scale only", () => {
     expect([PLAN_LIMITS.free.seats, PLAN_LIMITS.site.seats, PLAN_LIMITS.agency.seats, PLAN_LIMITS.scale.seats]).toEqual([1, 1, 5, 15]);
-  });
-  it("lets owners and admins manage the workspace", () => {
-    expect(["owner", "admin", "member", null].map((r) => canManageWorkspace(r as never))).toEqual([true, true, false, false]);
   });
 });

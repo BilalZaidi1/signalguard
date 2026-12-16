@@ -11,7 +11,9 @@ import {
   PROXY_REGIONS,
   SCHEDULE_PRESETS,
   allowlistUserAgent,
+  deniedMessage,
   normalizeHostname,
+  type Permission,
   urlBelongsToDomain,
 } from "@signalguard/core";
 import { dispatchSlackWebhook } from "@/lib/alerts";
@@ -23,7 +25,7 @@ import { INTERVAL_LABELS, type BillingInterval } from "@/lib/plan-features";
 import { enforcePublicIpRateLimit } from "@/lib/security";
 import { startJourneyRuns } from "@/lib/journey-runs";
 import { getSupabaseServiceClient } from "@/lib/supabase";
-import { getWorkspaceContext, requireUser, WORKSPACE_COOKIE } from "@/lib/workspace";
+import { contextWith, getWorkspaceContext, requireUser, WORKSPACE_COOKIE } from "@/lib/workspace";
 
 export interface ActionState {
   ok: boolean;
@@ -47,9 +49,10 @@ function slugify(name: string): string {
   return `${base}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-/** Re-check membership with the user's own client before any service-role write. */
-async function requireDomainInWorkspace(domainId: string) {
+/** Permission and membership checks (with the user's own client) before any service-role write. */
+async function requireDomainInWorkspace(domainId: string, permission: Permission) {
   const ctx = await getWorkspaceContext();
+  if (!ctx.can(permission)) throw new Error(deniedMessage(permission));
   const { data: domain } = await ctx.supabase
     .from("domains")
     .select("id, hostname, workspace_id")
@@ -87,7 +90,8 @@ export async function switchWorkspace(formData: FormData) {
 }
 
 export async function addDomain(_: ActionState, formData: FormData): Promise<ActionState> {
-  const ctx = await getWorkspaceContext();
+  const { ctx, error: denied } = await contextWith("domains.manage");
+  if (denied) return { ok: false, message: denied };
   const hostname = normalizeHostname(String(formData.get("hostname") ?? ""));
   if (!hostname) return { ok: false, message: "Enter a valid public domain, like shop.example.com." };
   const { error } = await ctx.supabase.from("domains").insert({ workspace_id: ctx.workspace.id, hostname });
@@ -99,7 +103,7 @@ export async function addDomain(_: ActionState, formData: FormData): Promise<Act
 
 export async function deleteDomain(formData: FormData) {
   const ctx = await getWorkspaceContext();
-  if (!ctx.canManage) throw new Error("Only owners and admins can delete a domain.");
+  if (!ctx.can("domains.delete")) throw new Error(deniedMessage("domains.delete"));
   await ctx.supabase.from("domains").delete().eq("id", String(formData.get("domain_id"))).eq("workspace_id", ctx.workspace.id);
   revalidatePath("/dashboard");
   redirect("/dashboard");
@@ -107,11 +111,12 @@ export async function deleteDomain(formData: FormData) {
 
 export async function setJourneyActive(formData: FormData) {
   const ctx = await getWorkspaceContext();
+  if (!ctx.can("journeys.manage")) throw new Error(deniedMessage("journeys.manage"));
   const journeyId = String(formData.get("journey_id"));
   const active = formData.get("active") === "true";
   await ctx.supabase
     .from("journeys")
-    .update({ is_active: active, updated_at: new Date().toISOString() })
+    .update({ is_active: active, paused_by_plan: false, updated_at: new Date().toISOString() })
     .eq("id", journeyId)
     .eq("workspace_id", ctx.workspace.id);
   revalidatePath("/dashboard", "layout");
@@ -119,6 +124,7 @@ export async function setJourneyActive(formData: FormData) {
 
 export async function updateIncidentStatus(formData: FormData) {
   const ctx = await getWorkspaceContext();
+  if (!ctx.can("incidents.manage")) throw new Error(deniedMessage("incidents.manage"));
   const id = String(formData.get("incident_id"));
   const action = String(formData.get("action"));
   const now = new Date();
@@ -139,8 +145,8 @@ export async function updateIncidentStatus(formData: FormData) {
 const DIGEST_DAY_HOUR = /^(SUN|MON|TUE|WED|THU|FRI|SAT)_(0\d|1\d|2[0-3])$/;
 
 export async function updateWorkspaceSettings(_: ActionState, formData: FormData): Promise<ActionState> {
-  const ctx = await getWorkspaceContext();
-  if (!ctx.canManage) return { ok: false, message: "Only owners and admins can change settings." };
+  const { ctx, error: denied } = await contextWith("workspace.manage");
+  if (denied) return { ok: false, message: denied };
   const name = String(formData.get("name") ?? "").trim();
   const timezone = String(formData.get("digest_timezone") ?? "UTC");
   const dayHour = String(formData.get("digest_day_hour") ?? "MON_08");
@@ -151,7 +157,7 @@ export async function updateWorkspaceSettings(_: ActionState, formData: FormData
   } catch {
     return { ok: false, message: "Unknown time zone." };
   }
-  const { error } = await ctx.supabase
+  const { error } = await getSupabaseServiceClient()
     .from("workspaces")
     .update({ name, digest_timezone: timezone, digest_day_hour: dayHour, updated_at: new Date().toISOString() })
     .eq("id", ctx.workspace.id);
@@ -161,8 +167,8 @@ export async function updateWorkspaceSettings(_: ActionState, formData: FormData
 }
 
 export async function saveSlackWebhook(_: ActionState, formData: FormData): Promise<ActionState> {
-  const ctx = await getWorkspaceContext();
-  if (!ctx.canManage) return { ok: false, message: "Only owners and admins can change alert destinations." };
+  const { ctx, error: denied } = await contextWith("alerts.manage");
+  if (denied) return { ok: false, message: denied };
   const url = String(formData.get("slack_webhook_url") ?? "").trim();
   if (url && !/^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+$/.test(url)) {
     return { ok: false, message: "Paste a Slack incoming webhook URL (https://hooks.slack.com/services/…)." };
@@ -177,7 +183,7 @@ export async function saveSlackWebhook(_: ActionState, formData: FormData): Prom
 }
 
 export async function generateDeployToken(_: ActionState, formData: FormData): Promise<ActionState> {
-  const { workspace, domain } = await requireDomainInWorkspace(String(formData.get("domain_id")));
+  const { workspace, domain } = await requireDomainInWorkspace(String(formData.get("domain_id")), "domains.manage");
   if (!PLAN_LIMITS[workspace.plan_tier].deployWebhooks) {
     return { ok: false, message: "Deploy webhooks are on the Agency and Scale plans." };
   }
@@ -191,7 +197,7 @@ export async function generateDeployToken(_: ActionState, formData: FormData): P
 }
 
 export async function updateStatusPage(_: ActionState, formData: FormData): Promise<ActionState> {
-  const { workspace, domain } = await requireDomainInWorkspace(String(formData.get("domain_id")));
+  const { workspace, domain } = await requireDomainInWorkspace(String(formData.get("domain_id")), "status_pages.manage");
   if (!PLAN_LIMITS[workspace.plan_tier].statusPages) {
     return { ok: false, message: "Client status pages are on the Agency and Scale plans." };
   }
@@ -203,7 +209,7 @@ export async function updateStatusPage(_: ActionState, formData: FormData): Prom
   }
   if (passcode && !/^\d{6}$/.test(passcode)) return { ok: false, message: "Passcode must be 6 digits." };
 
-  const patch: Record<string, unknown> = { public_status_enabled: enabled, public_status_slug: enabled ? slug : null };
+  const patch: Record<string, unknown> = { public_status_enabled: enabled, public_status_slug: enabled ? slug : null, status_paused_by_plan: false };
   if (formData.get("clear_passcode") === "on") patch.status_passcode_hash = null;
   else if (passcode) patch.status_passcode_hash = hashStatusPasscode(passcode);
 
@@ -219,7 +225,8 @@ export async function updateStatusPage(_: ActionState, formData: FormData): Prom
 }
 
 export async function saveJourney(draftJson: string): Promise<ActionState> {
-  const ctx = await getWorkspaceContext();
+  const { ctx, error: denied } = await contextWith("journeys.manage");
+  if (denied) return { ok: false, message: denied };
   let raw: unknown;
   try {
     raw = JSON.parse(draftJson);
@@ -263,7 +270,8 @@ export async function saveJourney(draftJson: string): Promise<ActionState> {
 const MANUAL_RUNS_PER_DAY = 20;
 
 export async function updateJourney(_: ActionState, formData: FormData): Promise<ActionState> {
-  const ctx = await getWorkspaceContext();
+  const { ctx, error: denied } = await contextWith("journeys.manage");
+  if (denied) return { ok: false, message: denied };
   const journeyId = String(formData.get("journey_id") ?? "");
   const name = String(formData.get("name") ?? "").trim();
   const startUrl = String(formData.get("start_url") ?? "").trim();
@@ -296,6 +304,7 @@ export async function updateJourney(_: ActionState, formData: FormData): Promise
 
 export async function deleteJourney(formData: FormData) {
   const ctx = await getWorkspaceContext();
+  if (!ctx.can("journeys.manage")) throw new Error(deniedMessage("journeys.manage"));
   const journeyId = String(formData.get("journey_id") ?? "");
   const { data: journey } = await ctx.supabase
     .from("journeys")
@@ -310,7 +319,8 @@ export async function deleteJourney(formData: FormData) {
 }
 
 export async function runJourneyNow(_: ActionState, formData: FormData): Promise<ActionState> {
-  const ctx = await getWorkspaceContext();
+  const { ctx, error: denied } = await contextWith("journeys.run");
+  if (denied) return { ok: false, message: denied };
   const journeyId = String(formData.get("journey_id") ?? "");
 
   if (PLAN_LIMITS[ctx.workspace.plan_tier].activeJourneys === 0) {
@@ -383,10 +393,10 @@ export async function runJourneyNow(_: ActionState, formData: FormData): Promise
 /* ---------- Alerts: email toggle and test alerts ---------- */
 
 export async function setEmailAlerts(_: ActionState, formData: FormData): Promise<ActionState> {
-  const ctx = await getWorkspaceContext();
-  if (!ctx.canManage) return { ok: false, message: "Only owners and admins can change alert settings." };
+  const { ctx, error: denied } = await contextWith("alerts.manage");
+  if (denied) return { ok: false, message: denied };
   const enabled = formData.get("email_alerts_enabled") === "on";
-  const { error } = await ctx.supabase
+  const { error } = await getSupabaseServiceClient()
     .from("workspaces")
     .update({ email_alerts_enabled: enabled, updated_at: new Date().toISOString() })
     .eq("id", ctx.workspace.id);
@@ -396,7 +406,8 @@ export async function setEmailAlerts(_: ActionState, formData: FormData): Promis
 }
 
 export async function sendTestAlert(_: ActionState, formData: FormData): Promise<ActionState> {
-  const ctx = await getWorkspaceContext();
+  const { ctx, error: denied } = await contextWith("alerts.manage");
+  if (denied) return { ok: false, message: denied };
   const channel = String(formData.get("channel") ?? "");
   const limit = await enforcePublicIpRateLimit(`test-alert:${ctx.workspace.id}`, 6);
   if (!limit.allowed) return { ok: false, message: "That's a lot of test alerts. Try again in a few minutes." };
@@ -451,7 +462,7 @@ export async function sendTestAlert(_: ActionState, formData: FormData): Promise
 
 export async function openBillingPortal() {
   const ctx = await getWorkspaceContext();
-  if (!ctx.isOwner) redirect("/dashboard/billing?portal=owner");
+  if (!ctx.can("billing.manage")) redirect("/dashboard/billing?portal=denied");
   const { data } = await getSupabaseServiceClient()
     .from("workspaces")
     .select("paddle_customer_id, paddle_subscription_id")
@@ -468,8 +479,8 @@ export async function openBillingPortal() {
  * Subscribers never get a second checkout: that would bill them for two subscriptions.
  */
 export async function changePlan(_: ActionState, formData: FormData): Promise<ActionState> {
-  const ctx = await getWorkspaceContext();
-  if (!ctx.isOwner) return { ok: false, message: "Only the workspace owner can change the plan." };
+  const { ctx, error: denied } = await contextWith("billing.manage");
+  if (denied) return { ok: false, message: denied };
 
   const priceId = String(formData.get("price_id") ?? "");
   const offered = Object.values(checkoutPriceIds()).flatMap((prices) => Object.entries(prices) as [BillingInterval, string | undefined][]);
@@ -504,7 +515,7 @@ export async function changePlan(_: ActionState, formData: FormData): Promise<Ac
 /* ---------- Bot protection: allowlisting values per domain ---------- */
 
 export async function generateBotAllowlist(_: ActionState, formData: FormData): Promise<ActionState> {
-  const { workspace, domain } = await requireDomainInWorkspace(String(formData.get("domain_id") ?? ""));
+  const { workspace, domain } = await requireDomainInWorkspace(String(formData.get("domain_id") ?? ""), "domains.manage");
   if (PLAN_LIMITS[workspace.plan_tier].activeJourneys === 0) return { ok: false, message: "Allowlisting is part of the paid plans." };
   const secret = randomBytes(24).toString("hex");
   const uaToken = randomBytes(4).toString("hex");
@@ -522,7 +533,7 @@ export async function generateBotAllowlist(_: ActionState, formData: FormData): 
 }
 
 export async function clearBotAllowlist(formData: FormData) {
-  const { domain } = await requireDomainInWorkspace(String(formData.get("domain_id") ?? ""));
+  const { domain } = await requireDomainInWorkspace(String(formData.get("domain_id") ?? ""), "domains.manage");
   await getSupabaseServiceClient()
     .from("domains")
     .update({ custom_user_agent: null, custom_header_key: null, custom_header_val_enc: null })
@@ -533,8 +544,8 @@ export async function clearBotAllowlist(formData: FormData) {
 /* ---------- Agency logo ---------- */
 
 export async function uploadBrandLogo(_: ActionState, formData: FormData): Promise<ActionState> {
-  const ctx = await getWorkspaceContext();
-  if (!ctx.canManage) return { ok: false, message: "Only owners and admins can change the logo." };
+  const { ctx, error: denied } = await contextWith("workspace.manage");
+  if (denied) return { ok: false, message: denied };
   if (!PLAN_LIMITS[ctx.workspace.plan_tier].statusPages) return { ok: false, message: "Your logo on status pages and digests is on the Agency and Scale plans." };
   const file = formData.get("logo");
   if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Choose an image file." };
@@ -567,7 +578,7 @@ export async function uploadBrandLogo(_: ActionState, formData: FormData): Promi
 
 export async function removeBrandLogo() {
   const ctx = await getWorkspaceContext();
-  if (!ctx.canManage) throw new Error("Only owners and admins can change the logo.");
+  if (!ctx.can("workspace.manage")) throw new Error(deniedMessage("workspace.manage"));
   const service = getSupabaseServiceClient();
   await service.from("workspaces").update({ brand_logo_url: null, updated_at: new Date().toISOString() }).eq("id", ctx.workspace.id);
   const oldPath = brandLogoPath(ctx.workspace.brand_logo_url);
