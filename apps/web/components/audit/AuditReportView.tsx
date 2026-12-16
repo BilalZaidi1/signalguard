@@ -195,7 +195,8 @@ function PhaseColumn({
 
 export function AuditReportView({ audit, inApp = false }: { audit: PublicAuditPayload; inApp?: boolean }) {
   // Inside the dashboard the user is already a customer: CTAs add the domain to monitoring.
-  const monitorHref = inApp ? "/dashboard#add-domain" : "/login";
+  // Outside, the domain rides through sign-in and onboarding into the Add domain field.
+  const monitorHref = `/dashboard?add=${encodeURIComponent(audit.hostname)}${inApp ? "#add-domain" : ""}`;
   const shareUrl = () => (inApp ? `${window.location.origin}/audit/${audit.public_slug}` : window.location.href);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedTicket, setCopiedTicket] = useState(false);
@@ -450,7 +451,7 @@ export function AuditReportView({ audit, inApp = false }: { audit: PublicAuditPa
                     +{audit.ai_fix_preview.locked_remaining_count} additional finding(s) detected
                   </span>
                 </span>
-                <a href="/login" className="font-semibold text-ink-primary underline">
+                <a href={monitorHref} className="font-semibold text-ink-primary underline">
                   Unlock All Fixes
                 </a>
               </div>

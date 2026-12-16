@@ -4,7 +4,7 @@ import { TOOL_PAGES } from "@/lib/tools";
 export function SiteFooter() {
   return (
     <footer className="border-t border-border-hairline bg-frame">
-      <div className="mx-auto grid max-w-[1200px] gap-10 px-5 py-14 sm:px-8 md:grid-cols-[1.4fr_1fr_1fr]">
+      <div className="mx-auto grid max-w-[1200px] gap-10 px-5 py-14 sm:px-8 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
         <div>
           <a href="/" className="flex items-center gap-2.5 text-[18px] font-semibold tracking-tight">
             <LogoMark size={36} />
@@ -28,6 +28,14 @@ export function SiteFooter() {
             {TOOL_PAGES.map((t) => (
               <li key={t.slug}><a href={`/tools/${t.slug}`} className="hover:text-forest">{t.title}</a></li>
             ))}
+          </ul>
+        </div>
+        <div>
+          <p className="text-[13px] font-semibold tracking-wide text-ink-tertiary uppercase">Legal</p>
+          <ul className="mt-4 space-y-2.5 text-[15px]">
+            <li><a href="/terms" className="hover:text-forest">Terms of Service</a></li>
+            <li><a href="/privacy" className="hover:text-forest">Privacy Policy</a></li>
+            <li><a href="/refunds" className="hover:text-forest">Refund Policy</a></li>
           </ul>
         </div>
       </div>

@@ -2,9 +2,9 @@ import { notFound } from "next/navigation";
 import { ChevronRight, Clock, Plus, ScanSearch } from "lucide-react";
 import { PLAN_LIMITS } from "@signalguard/core";
 import { deleteDomain, setJourneyActive } from "@/app/dashboard/actions";
-import { DeployTokenForm, StatusPageForm } from "@/components/dashboard/forms";
+import { BotProtectionForm, DeployTokenForm, StatusPageForm } from "@/components/dashboard/forms";
 import { ArrowUpRight, Badge, Card, EmptyState, Hero, Panel, ProgressBar, Sheet, primaryButton, whiteButton } from "@/components/dashboard/ui";
-import { CATEGORY_LABELS, scoreTone, timeAgo } from "@/lib/format";
+import { CATEGORY_LABELS, RUN_TYPE_LABELS, SCHEDULE_LABELS, scoreTone, timeAgo } from "@/lib/format";
 import { getWorkspaceContext } from "@/lib/workspace";
 
 export default async function DomainPage({ params }: { params: Promise<{ id: string }> }) {
@@ -15,7 +15,7 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
 
   const { data: domain } = await supabase
     .from("domains")
-    .select("id, hostname, last_health_score, last_verified_at, is_paused_by_plan, public_status_enabled, public_status_slug, status_passcode_hash, webhook_token_hash")
+    .select("id, hostname, last_health_score, last_verified_at, is_paused_by_plan, public_status_enabled, public_status_slug, status_passcode_hash, webhook_token_hash, custom_user_agent, custom_header_key")
     .eq("id", id)
     .eq("workspace_id", workspace.id)
     .maybeSingle();
@@ -23,7 +23,7 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
 
   const [{ data: journeys }, { data: runs }, { data: incidents }] = await Promise.all([
     supabase.from("journeys").select("id, name, start_url, schedule_preset, is_active, next_run_at").eq("domain_id", id).order("created_at"),
-    supabase.from("audit_runs").select("id, run_type, status, health_score, duration_ms, created_at").eq("domain_id", id).order("created_at", { ascending: false }).limit(15),
+    supabase.from("audit_runs").select("id, run_type, status, awaiting_confirmation, health_score, duration_ms, created_at, journey_id, public_slug").eq("domain_id", id).order("created_at", { ascending: false }).limit(15),
     supabase.from("incidents").select("id, severity, category, status, ai_summary, created_at").eq("domain_id", id).neq("status", "resolved").order("created_at", { ascending: false }),
   ]);
   const score = domain.last_health_score;
@@ -89,9 +89,11 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
                   <tbody className="divide-y divide-border-hairline">
                     {(runs ?? []).map((r) => (
                       <tr key={r.id}>
-                        <td className="py-2.5 text-ink-secondary">{timeAgo(r.created_at)}</td>
-                        <td className="py-2.5 capitalize">{r.run_type.replace(/_/g, " ")}</td>
-                        <td className="py-2.5"><Badge value={r.status} /></td>
+                        <td className="py-2.5 text-ink-secondary">
+                          <a className="hover:text-ink-primary hover:underline" href={r.journey_id || !r.public_slug ? `/dashboard/runs/${r.id}` : `/dashboard/audit/${r.public_slug}`}>{timeAgo(r.created_at)}</a>
+                        </td>
+                        <td className="py-2.5">{RUN_TYPE_LABELS[r.run_type] ?? r.run_type}</td>
+                        <td className="py-2.5">{r.awaiting_confirmation ? <Badge value="confirming" /> : <Badge value={r.status} />}</td>
                         <td className={`py-2.5 font-semibold tabular-nums ${scoreTone(r.health_score)}`}>{r.health_score ?? "—"}</td>
                         <td className="py-2.5 text-ink-secondary tabular-nums">{r.duration_ms ? `${(r.duration_ms / 1000).toFixed(1)}s` : "—"}</td>
                       </tr>
@@ -125,6 +127,17 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
             </Card>
           </div>
 
+          <section id="bot-protection" className="scroll-mt-6">
+            <Card title="Bot protection">
+              <BotProtectionForm
+                domainId={domain.id}
+                userAgent={domain.custom_user_agent}
+                headerKey={domain.custom_header_key}
+                canGenerate={plan.activeJourneys > 0}
+              />
+            </Card>
+          </section>
+
           <form action={deleteDomain} className="px-1">
             <input type="hidden" name="domain_id" value={domain.id} />
             <button className="text-[13px] font-medium text-status-critical hover:underline">Remove {domain.hostname} and its history</button>
@@ -149,10 +162,10 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
                       {idx + 1}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[15px] font-semibold">{j.name}</p>
+                      <a href={`/dashboard/domains/${domain.id}/journeys/${j.id}`} className="block truncate text-[15px] font-semibold hover:underline">{j.name}</a>
                       <p className={`truncate text-[12px] ${j.is_active ? "text-ink-primary/70" : "text-ink-tertiary"}`}>{j.start_url}</p>
                       <p className={`mt-1 text-[12px] ${j.is_active ? "text-ink-primary/80" : "text-ink-tertiary"}`}>
-                        {j.schedule_preset.replace(/_/g, " ")} · {j.is_active ? `next ${timeAgo(j.next_run_at)}` : "paused"}
+                        {SCHEDULE_LABELS[j.schedule_preset] ?? j.schedule_preset} · {j.is_active ? (new Date(j.next_run_at).getTime() <= Date.now() ? "next run due now" : `next run ${timeAgo(j.next_run_at)}`) : "paused"}
                       </p>
                     </div>
                     <form action={setJourneyActive}>

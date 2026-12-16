@@ -1,11 +1,15 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import {
   addDomain,
+  clearBotAllowlist,
+  generateBotAllowlist,
   createWorkspace,
   generateDeployToken,
   saveSlackWebhook,
+  sendTestAlert,
+  setEmailAlerts,
   updateStatusPage,
   updateWorkspaceSettings,
   type ActionState,
@@ -60,13 +64,14 @@ export function OnboardingForm() {
   );
 }
 
-export function AddDomainForm({ disabled }: { disabled?: boolean }) {
+export function AddDomainForm({ disabled, defaultHostname }: { disabled?: boolean; defaultHostname?: string }) {
   const [state, action, pending] = useActionState(addDomain, initial);
   return (
     <form action={action} className="flex flex-wrap items-start gap-2">
       <input
         name="hostname"
         required
+        defaultValue={defaultHostname}
         disabled={disabled}
         placeholder="shop.client.com"
         aria-label="Domain to monitor"
@@ -85,13 +90,21 @@ export function AddDomainForm({ disabled }: { disabled?: boolean }) {
 const DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 
 export function WorkspaceSettingsForm(props: { name: string; timezone: string; dayHour: string; canEdit: boolean }) {
-  const [state, action, pending] = useActionState(updateWorkspaceSettings, initial);
+  const [state, dispatch, pending] = useActionState(updateWorkspaceSettings, initial);
   const [day, hour] = props.dayHour.split("_");
   const [selDay, setSelDay] = useState(day ?? "MON");
   const [selHour, setSelHour] = useState(hour ?? "08");
   const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [props.timezone];
   return (
-    <form action={action} className="space-y-4">
+    // Submitted by hand: a <form action> resets its fields after saving, which would show the old digest time.
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        startTransition(() => dispatch(fd));
+      }}
+      className="space-y-4"
+    >
       <fieldset disabled={!props.canEdit} className="space-y-4">
         <div>
           <label className="mb-1.5 block text-[13px] font-medium" htmlFor="ws-name">Workspace name</label>
@@ -210,5 +223,139 @@ export function StatusPageForm(props: {
       <button disabled={pending} className={primaryButton}>{pending ? "Saving…" : "Save status page"}</button>
       <Feedback state={state} />
     </form>
+  );
+}
+
+export function TestAlertButton({ channel, disabled }: { channel: "slack" | "email"; disabled?: boolean }) {
+  const [state, action, pending] = useActionState(sendTestAlert, initial);
+  return (
+    <form action={action} className="flex flex-wrap items-center gap-3">
+      <input type="hidden" name="channel" value={channel} />
+      <button disabled={pending || disabled} className={secondaryButton}>
+        {pending ? "Sending…" : channel === "slack" ? "Send test to Slack" : "Send test email to me"}
+      </button>
+      <Feedback state={state} />
+    </form>
+  );
+}
+
+export function EmailAlertsForm({ enabled, canEdit }: { enabled: boolean; canEdit: boolean }) {
+  const [state, dispatch, pending] = useActionState(setEmailAlerts, initial);
+  const [on, setOn] = useState(enabled);
+  // Submitted by hand: a <form action> resets its fields after saving, which would flip this switch back.
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const fd = new FormData();
+    if (on) fd.set("email_alerts_enabled", "on");
+    startTransition(() => dispatch(fd));
+  };
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <fieldset disabled={!canEdit || pending} className="flex flex-wrap items-center gap-3">
+        <label className="inline-flex cursor-pointer items-center gap-3 text-[14px] font-medium">
+          <input
+            type="checkbox"
+            name="email_alerts_enabled"
+            checked={on}
+            onChange={(e) => setOn(e.target.checked)}
+            className="peer sr-only"
+          />
+          <span
+            aria-hidden="true"
+            className="relative h-6 w-11 rounded-full bg-border-strong transition-colors peer-checked:bg-forest peer-focus-visible:ring-4 peer-focus-visible:ring-forest/20 after:absolute after:top-0.5 after:left-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-5"
+          />
+          Email incident alerts to every member
+        </label>
+        <button className={secondaryButton}>{pending ? "Saving…" : "Save"}</button>
+      </fieldset>
+      <Feedback state={state} />
+    </form>
+  );
+}
+
+export function BotProtectionForm(props: { domainId: string; userAgent: string | null; headerKey: string | null; canGenerate: boolean }) {
+  const [state, action, pending] = useActionState(generateBotAllowlist, initial);
+  const configured = Boolean(props.headerKey) || Boolean(state.secret);
+  const headerName = props.headerKey ?? "X-SignalGuard-Key";
+  const uaToken = props.userAgent?.match(/SignalGuardMonitor\/1\.0 \(id:[a-z0-9]+\)/)?.[0] ?? null;
+  const headerValue = state.secret ?? null;
+  const cfExpression = `(any(http.request.headers["${headerName.toLowerCase()}"][*] eq "${headerValue ?? "YOUR_HEADER_VALUE"}"))`;
+
+  return (
+    <div className="space-y-4">
+      <p className="text-[13px] text-ink-secondary">
+        {configured
+          ? "Allowlisting is on: every run, calibration and scan of this domain sends the header below."
+          : "If runs come back “Blocked by bot protection”, let SignalGuard's browser through your firewall with a secret header."}
+      </p>
+
+      {configured && (
+        <dl className="space-y-3 rounded-[16px] bg-well p-4 text-[13px]">
+          <div>
+            <dt className="font-medium">Header</dt>
+            <dd className="mt-1 flex flex-wrap items-center gap-2">
+              <code className="rounded-md bg-surface px-2 py-1 font-mono text-[12px]">{headerName}: {headerValue ?? "•••••••• (shown once; regenerate to get a new one)"}</code>
+              {headerValue && <CopyButton value={headerValue} label="Copy value" />}
+            </dd>
+          </div>
+          {uaToken && (
+            <div>
+              <dt className="font-medium">User-Agent ends with</dt>
+              <dd className="mt-1 flex flex-wrap items-center gap-2">
+                <code className="rounded-md bg-surface px-2 py-1 font-mono text-[12px]">{uaToken}</code>
+                <CopyButton value={uaToken} />
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
+
+      <form action={action} className="flex flex-wrap items-center gap-3">
+        <input type="hidden" name="domain_id" value={props.domainId} />
+        <button disabled={pending || !props.canGenerate} className={configured ? secondaryButton : primaryButton}>
+          {pending ? "Generating…" : configured ? "Regenerate values" : "Generate allowlisting values"}
+        </button>
+        {!props.canGenerate && <span className="text-[12px] text-ink-tertiary">Available on paid plans.</span>}
+      </form>
+      <Feedback state={state} />
+
+      {configured && (
+        <details className="rounded-[16px] border border-border-hairline p-4 text-[13px] text-ink-secondary">
+          <summary className="cursor-pointer font-semibold text-ink-primary">How to allow it in your firewall</summary>
+          <div className="mt-3 space-y-3 leading-relaxed">
+            <div>
+              <p className="font-medium text-ink-primary">Cloudflare</p>
+              <ol className="mt-1 list-decimal space-y-1 pl-5">
+                <li>Open the site in Cloudflare, then Security → WAF → Custom rules → Create rule.</li>
+                <li>Choose “Edit expression” and paste:</li>
+              </ol>
+              <div className="mt-2 flex flex-wrap items-start gap-2">
+                <code className="block max-w-full overflow-x-auto rounded-md bg-well px-2 py-1.5 font-mono text-[12px]">{cfExpression}</code>
+                {headerValue && <CopyButton value={cfExpression} label="Copy rule" />}
+              </div>
+              <ol start={3} className="mt-2 list-decimal space-y-1 pl-5">
+                <li>Set the action to <strong>Skip</strong>, tick every option it offers (remaining custom rules, rate limiting, managed rules, Super Bot Fight Mode), then deploy.</li>
+              </ol>
+              <p className="mt-1 text-[12px] text-ink-tertiary">Cloudflare's free “Bot Fight Mode” can't be skipped by rules. If it's on and runs stay blocked, turn it off for this site.</p>
+            </div>
+            <div>
+              <p className="font-medium text-ink-primary">Akamai, Imperva, Sucuri, AWS WAF and others</p>
+              <p className="mt-1">Add an allow rule for requests whose <code className="font-mono">{headerName}</code> header equals the value above. If your firewall can only match the User-Agent, allow the token shown above; that's weaker, because anyone can copy a User-Agent.</p>
+            </div>
+            <div>
+              <p className="font-medium text-ink-primary">Shopify-hosted stores</p>
+              <p className="mt-1">Shopify's own bot protection has no merchant setting. Most storefronts don't challenge SignalGuard; if yours does, contact us.</p>
+            </div>
+          </div>
+        </details>
+      )}
+
+      {configured && (
+        <form action={clearBotAllowlist}>
+          <input type="hidden" name="domain_id" value={props.domainId} />
+          <button className="text-[13px] font-medium text-status-critical hover:underline">Remove allowlisting</button>
+        </form>
+      )}
+    </div>
   );
 }

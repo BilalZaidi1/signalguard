@@ -1,6 +1,8 @@
 import { PLAN_LIMITS, type PlanTier } from "@signalguard/core";
+import { openBillingPortal } from "@/app/dashboard/actions";
 import { PaddleCheckoutButton } from "@/components/dashboard/PaddleCheckout";
-import { PageHeader, Sheet } from "@/components/dashboard/ui";
+import { isPaddlePortalConfigured } from "@/lib/paddle";
+import { Card, PageHeader, Sheet, primaryButton } from "@/components/dashboard/ui";
 import { getWorkspaceContext } from "@/lib/workspace";
 
 const TILE: Record<Exclude<PlanTier, "free">, string> = { site: "bg-mustard", agency: "bg-sky", scale: "bg-violet" };
@@ -11,8 +13,14 @@ const PAID: { tier: Exclude<PlanTier, "free">; priceEnv: string | undefined; blu
   { tier: "scale", priceEnv: process.env.NEXT_PUBLIC_PADDLE_PRICE_SCALE, blurb: "Large portfolios and frequent schedules." },
 ];
 
-export default async function BillingPage({ searchParams }: { searchParams: Promise<{ upgraded?: string }> }) {
-  const { upgraded } = await searchParams;
+const PORTAL_MESSAGES: Record<string, string> = {
+  owner: "Only the workspace owner can manage billing.",
+  none: "There's no subscription on this workspace yet.",
+  error: "Paddle's billing portal couldn't be opened. Try again in a minute.",
+};
+
+export default async function BillingPage({ searchParams }: { searchParams: Promise<{ upgraded?: string; portal?: string }> }) {
+  const { upgraded, portal } = await searchParams;
   const { user, workspace, isOwner } = await getWorkspaceContext();
   const current = PLAN_LIMITS[workspace.plan_tier];
 
@@ -29,7 +37,26 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           Your last payment failed. Monitoring pauses 72 hours after the failure unless the card is updated in Paddle.
         </p>
       )}
-      <Sheet>
+      {portal && PORTAL_MESSAGES[portal] && (
+        <p className="mb-6 rounded-[18px] bg-status-warning-bg px-4 py-3 text-[13px] text-status-warning">{PORTAL_MESSAGES[portal]}</p>
+      )}
+      <Sheet className="space-y-3">
+      {workspace.paddle_customer_id && (
+        <Card title="Your subscription">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <p className="max-w-xl text-[14px] text-ink-secondary">
+              {isPaddlePortalConfigured()
+                ? "Update your card, download invoices, switch plans or cancel in Paddle's secure customer portal."
+                : "To update your card, download invoices or cancel, use the “Manage subscription” link in your Paddle receipt email."}
+            </p>
+            {isPaddlePortalConfigured() && isOwner && (
+              <form action={openBillingPortal}>
+                <button className={primaryButton}>Manage subscription</button>
+              </form>
+            )}
+          </div>
+        </Card>
+      )}
       <div className="grid gap-3 md:grid-cols-3">
         {PAID.map(({ tier, priceEnv, blurb }) => {
           const p = PLAN_LIMITS[tier];
@@ -65,7 +92,9 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
         })}
       </div>
       </Sheet>
-      <p className="mt-4 px-1 text-[13px] text-ink-tertiary">Payments are handled by Paddle, our merchant of record. Taxes are calculated at checkout.</p>
+      <p className="mt-4 px-1 text-[13px] text-ink-tertiary">
+        Payments are handled by Paddle, our merchant of record. Taxes are calculated at checkout. See the <a className="underline hover:text-ink-primary" href="/terms">Terms</a> and <a className="underline hover:text-ink-primary" href="/refunds">Refund policy</a>.
+      </p>
     </div>
   );
 }

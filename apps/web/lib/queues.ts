@@ -10,7 +10,9 @@ export async function enqueueJourneyJobs(jobs: unknown[]): Promise<{ sent: numbe
     throw new Error("Missing CF_ACCOUNT_ID, CF_JOURNEY_QUEUE_ID or CF_QUEUES_API_TOKEN");
   }
 
-  const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/queues/${queueId}/messages/batch`;
+  // CF_API_BASE_URL only exists so local tests can point at a stand-in instead of the real queue.
+  const apiBase = (process.env.CF_API_BASE_URL || "https://api.cloudflare.com/client/v4").replace(/\/+$/, "");
+  const url = `${apiBase}/accounts/${accountId}/queues/${queueId}/messages/batch`;
   let sent = 0;
   const failedIndexes: number[] = [];
 

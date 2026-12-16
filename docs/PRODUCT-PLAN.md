@@ -28,15 +28,16 @@ Priority: **P0** blocks taking money from real customers, **P1** hurts activatio
 | Core loop | Confirmation retry run row never created | Every confirmed failure is dropped | P0 | 1.1 ✅ |
 | Core loop | Deploy webhook never enqueues runs | Agency/Scale feature silently does nothing | P0 | 1.1 ✅ |
 | Core loop | Alert links point to `/incidents/…` (404) | Every alert click lands on a 404 | P0 | 1.1 ✅ |
-| Core loop | No journey page, Run now, run detail, edit, delete | Customers can't verify a fix or trust a result | P0 | 1.1 |
-| Alerts | No test alert; email sender not configurable | Customers can't confirm alerts reach them | P0 | 1.1 |
-| Alerts | Email alerts on/off per workspace | Slack-only teams get unwanted email | P1 | 1.1 |
-| Billing | No customer portal (update card, cancel, invoices) | Required by Paddle and consumer law | P0 | 1.1 |
-| Trust | No Terms, Privacy, Refund pages | Paddle live approval blocker | P0 | 1.1 |
-| Reliability | No WAF allowlisting UI (custom UA / secret header) | Bot protection = false "blocked" runs | P1 | 1.1 |
-| Polish | No 404 / error pages | Broken links look like a broken product | P1 | 1.1 |
-| Activation | No getting-started checklist | Signup → first live journey is the key metric | P1 | 1.1 |
-| Activation | Audited domain not carried into signup | PRD Flow B; removes a step at the moment of intent | P1 | 1.1 |
+| Core loop | No journey page, Run now, run detail, edit, delete | Customers can't verify a fix or trust a result | P0 | 1.1 ✅ |
+| Alerts | No test alert; email sender not configurable | Customers can't confirm alerts reach them | P0 | 1.1 ✅ |
+| Alerts | Email alerts on/off per workspace | Slack-only teams get unwanted email | P1 | 1.1 ✅ |
+| Billing | No customer portal (update card, cancel, invoices) | Required by Paddle and consumer law | P0 | 1.1 ✅ |
+| Trust | No Terms, Privacy, Refund pages | Paddle live approval blocker | P0 | 1.1 ✅ |
+| Reliability | No WAF allowlisting UI (custom UA / secret header) | Bot protection = false "blocked" runs | P1 | 1.1 ✅ |
+| Polish | No 404 / error pages | Broken links look like a broken product | P1 | 1.1 ✅ |
+| Reliability | Runs no browser picks up stay "queued" forever | Blocks Run now and confirmation; looks broken | P1 | 1.1 ✅ |
+| Activation | No getting-started checklist | Signup → first live journey is the key metric | P1 | 1.1 ✅ |
+| Activation | Audited domain not carried into signup | PRD Flow B; removes a step at the moment of intent | P1 | 1.1 ✅ |
 | Team | No invites or roles beyond owner | Agencies share workspaces; seat expansion | P1 | 1.2 |
 | Agency | Agency logo on status pages and digest | PRD FR-6.2; agency resale value | P2 | 1.2 |
 | Agency | Health trend (30-day) per domain | Proves value in client reviews | P2 | 1.2 |
@@ -48,7 +49,7 @@ Priority: **P0** blocks taking money from real customers, **P1** hurts activatio
 | Reports | Region label on scores for non-EU stores | Avoids alarming non-EU merchants | P2 | 1.3 |
 | Ops | CMP canary from an EU egress | 10 of 12 banner vendors unchecked | P2 | 1.3 |
 
-## Release 1.1: launch-ready (this release)
+## Release 1.1: launch-ready (shipped)
 
 1. **Monitoring closes the loop.** Callback creates the confirmation-retry run, runs the incident lifecycle (open → AI fix ticket → Slack + email → resolve on the next pass), keeps healed selectors, and only updates domain health on confirmed results. Deploy webhooks use the same Cloudflare Queue as scheduled runs.
 2. **Journey page.** Steps, locked checks, schedule and region (editable), pause/resume, delete, last 20 runs, and **Run now** (rate-limited).
@@ -56,7 +57,7 @@ Priority: **P0** blocks taking money from real customers, **P1** hurts activatio
 4. **Alerts.** Email alerts toggle, **Send test alert** to Slack and email, a warning when email delivery isn't configured, `EMAIL_FROM` setting.
 5. **Billing self-service.** "Manage subscription" opens Paddle's customer portal (payment method, invoices, cancel).
 6. **WAF allowlisting.** Per-domain custom User-Agent and secret header with copy-ready Cloudflare and Shopify instructions.
-7. **Trust and polish.** Terms, Privacy and Refund pages; links in the footer, sign-in and checkout; 404 and error pages.
+7. **Trust and polish.** Terms, Privacy and Refund pages; links in the footer, sign-in and checkout; 404 and error pages. Runs stuck for 3 hours expire with a clear explanation.
 8. **Activation.** Getting-started checklist on the Fleet overview; "Monitor this domain" on a report carries the domain through sign-up into the Add domain field.
 
 Success measures: alert delivered within 3 minutes of a confirmed failure; signup → first live journey within 24 hours for 60% of paying workspaces (PRD target).
@@ -84,5 +85,6 @@ Success measures: alert delivered within 3 minutes of a confirmed failure; signu
 | Supabase auth email | Point Supabase Auth SMTP at Resend once the domain is verified | Supabase's built-in mailer only sends to your own team and a few emails an hour, so real customers can't get sign-in links |
 | Cloudflare Workers Paid ($5/mo) | Upgrade before launch | Free plan allows about 10 browser minutes a day; one busy day stops all audits |
 | Paddle | Add `PADDLE_API_KEY` (sandbox now, live later) to Vercel; apply for live once legal pages are on the domain | Powers the customer portal; live approval needs the legal pages |
+| Legal pages | Set `NEXT_PUBLIC_LEGAL_ENTITY` and `NEXT_PUBLIC_SUPPORT_EMAIL`; review the defaults (14-day refund on a first payment, 30 days' notice of price changes, 14 days' notice of terms changes) with a lawyer | The pages are a sound starting point, not legal advice, and they name your business |
 | 7-day trial | Yes, on Site and Agency, card required | Buyers see a live journey before paying; Paddle handles it on the price |
 | Analytics | Cookieless, server-side events | A consent product shouldn't set tracking cookies on its own site |

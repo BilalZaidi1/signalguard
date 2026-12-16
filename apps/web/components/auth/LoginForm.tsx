@@ -85,6 +85,10 @@ export function LoginForm({ next }: { next: string }) {
         </button>
         {state === "error" && <p className="text-[13px] text-status-critical">{message}</p>}
       </form>
+      <p className="mt-5 text-center text-[12px] leading-relaxed text-ink-tertiary">
+        By continuing you agree to the <a href="/terms" className="underline hover:text-ink-primary">Terms of Service</a> and{" "}
+        <a href="/privacy" className="underline hover:text-ink-primary">Privacy Policy</a>.
+      </p>
     </div>
   );
 }

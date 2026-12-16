@@ -224,13 +224,28 @@ const SEVERITY: Record<string, string> = {
   passed: "bg-status-healthy-bg text-status-healthy",
   failed: "bg-status-critical-bg text-status-critical",
   paused: "bg-subtle text-ink-secondary",
+  active: "bg-status-healthy-bg text-status-healthy",
+  queued: "bg-sky/15 text-sky",
+  running: "bg-sky/15 text-sky",
+  waf_blocked: "bg-violet/15 text-violet",
+  blocked_oos: "bg-mustard/25 text-ink-primary",
+  transient_recovered: "bg-status-healthy-bg text-status-healthy",
+  error: "bg-status-warning-bg text-status-warning",
+  confirming: "bg-status-warning-bg text-status-warning",
+};
+
+const BADGE_LABELS: Record<string, string> = {
+  waf_blocked: "Bot wall",
+  blocked_oos: "Out of stock",
+  transient_recovered: "Recovered",
+  confirming: "Confirming",
 };
 
 export function Badge({ value, tone }: { value: string; tone?: string }) {
   const cls = SEVERITY[tone ?? value] ?? "bg-subtle text-ink-secondary";
   return (
     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[12px] font-semibold capitalize ${cls}`}>
-      {value.replace(/_/g, " ")}
+      {BADGE_LABELS[value] ?? value.replace(/_/g, " ")}
     </span>
   );
 }

@@ -3,6 +3,8 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 type CookieToSet = { name: string; value: string; options: CookieOptions };
 import { NextResponse, type NextRequest } from "next/server";
 
+const ADD_DOMAIN_COOKIE = "sg_add_domain";
+
 export async function middleware(request: NextRequest) {
   // Supabase falls back to the Site URL root when a redirect isn't allow-listed:
   // forward a stray ?code= sign-in link to the real callback handler.
@@ -33,6 +35,11 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const { pathname, search } = request.nextUrl;
+  // "Monitor this domain" from a report: remember the domain through sign-in and onboarding.
+  const addHost = pathname === "/dashboard" ? request.nextUrl.searchParams.get("add") : null;
+  if (user && addHost && /^[a-z0-9.-]{4,253}$/i.test(addHost)) {
+    response.cookies.set(ADD_DOMAIN_COOKIE, addHost.toLowerCase(), { httpOnly: true, sameSite: "lax", path: "/", maxAge: 3600 });
+  }
   if (!user && (pathname.startsWith("/dashboard") || pathname === "/onboarding")) {
     const login = request.nextUrl.clone();
     login.pathname = "/login";

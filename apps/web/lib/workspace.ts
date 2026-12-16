@@ -15,6 +15,8 @@ export interface WorkspaceSummary {
   digest_day_hour: string;
   owner_user_id: string;
   slack_webhook_url_enc: string | null;
+  email_alerts_enabled: boolean;
+  paddle_customer_id: string | null;
 }
 
 export async function requireUser() {
@@ -31,7 +33,7 @@ export async function getWorkspaceContext() {
   const { supabase, user } = await requireUser();
   const { data } = await supabase
     .from("workspaces")
-    .select("id, slug, name, plan_tier, billing_status, digest_timezone, digest_day_hour, owner_user_id, slack_webhook_url_enc")
+    .select("id, slug, name, plan_tier, billing_status, digest_timezone, digest_day_hour, owner_user_id, slack_webhook_url_enc, email_alerts_enabled, paddle_customer_id")
     .order("created_at", { ascending: true });
   const workspaces = (data ?? []) as WorkspaceSummary[];
   if (workspaces.length === 0) redirect("/onboarding");

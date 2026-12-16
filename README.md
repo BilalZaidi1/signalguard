@@ -38,16 +38,19 @@ pnpm --filter @signalguard/web dev
 ## Deployment order
 
 1. **Supabase**
-   - Apply the migrations in order: `0001_signalguard_init.sql`, `0002_scheduling_digest_retention.sql`, then `0003_dashboard_security.sql`. Migration `0002` needs the `pg_cron` and `pg_net` extensions.
+   - Apply the migrations in order, `0001` to `0006` in `supabase/migrations/`. Migration `0002` needs the `pg_cron` and `pg_net` extensions.
    - Before applying `0002`, add two Vault secrets: `sg_app_url` (for example `https://signalguard.dev`) and `sg_cron_secret` (the same value as `CRON_SECRET` in Vercel).
-   - Configure Google OAuth and Magic Link. Add `<app-url>/auth/callback` to the allowed redirect URLs.
+   - Configure Google OAuth and Magic Link. Set the Site URL to the app URL and add `<app-url>/auth/callback` to the allowed redirect URLs.
+   - For real customers, point Auth → SMTP at Resend: Supabase's built-in mailer only sends a few emails an hour, and only to your own team.
 2. **Cloudflare** (`workers/auditor`)
    - Create the R2 bucket `signalguard-artifacts`, with a lifecycle rule that deletes objects after 180 days.
    - Create the queues `sg-journey-runs`, `sg-retry-confirm` and `sg-journey-dlq`.
    - Set the Worker secrets `STREAM_TOKEN_SECRET`, `INTERNAL_CALLBACK_SECRET` and `LLM_API_KEY` (plus `LLM_PROVIDER`, see **AI provider** below), then run `pnpm worker:deploy`. `wrangler.toml` sets `keep_names = false`; keep it, because esbuild's name helpers break code that runs inside the browser page.
    - Create an API token with **Queues: Edit** permission, so Vercel can enqueue scheduled runs.
-3. **Vercel** (`apps/web`): set every variable in `apps/web/.env.example`, including `AUDITOR_WORKER_URL` (the deployed Worker URL, used for signed calibration calls), `INTERNAL_CALLBACK_SECRET` (same value as the Worker's), `CRON_SECRET`, `CF_ACCOUNT_ID`, `CF_JOURNEY_QUEUE_ID`, `CF_QUEUES_API_TOKEN`, `DATA_ENCRYPTION_KEY` and `RESEND_API_KEY`. Then deploy.
-4. **Paddle**: create the Site ($39), Agency ($99) and Scale ($199) prices, then point the webhook to `/api/v1/webhooks/paddle`.
+3. **Vercel** (`apps/web`): set every variable in `apps/web/.env.example`, including `AUDITOR_WORKER_URL` (the deployed Worker URL, used for signed calibration and site-scan calls), `INTERNAL_CALLBACK_SECRET` (same value as the Worker's), `CRON_SECRET`, `CF_ACCOUNT_ID`, `CF_JOURNEY_QUEUE_ID`, `CF_QUEUES_API_TOKEN` and `DATA_ENCRYPTION_KEY`. Then deploy.
+   - **Email:** `RESEND_API_KEY` and `EMAIL_FROM` (an address on a domain verified in Resend). Without them, alerts and digests go to Slack only, and Settings says so.
+   - **Legal pages:** `NEXT_PUBLIC_LEGAL_ENTITY` (the business name shown on Terms, Privacy and Refunds) and `NEXT_PUBLIC_SUPPORT_EMAIL`.
+4. **Paddle**: create the Site ($39), Agency ($99) and Scale ($199) prices, point the webhook to `/api/v1/webhooks/paddle`, and set the default payment link to `<app-url>/dashboard/billing`. Add a server-side `PADDLE_API_KEY` so **Manage subscription** can open Paddle's customer portal; `NEXT_PUBLIC_PADDLE_ENV=sandbox` makes it use the sandbox API.
 
 ## AI provider
 
@@ -68,13 +71,12 @@ The AI steps (turning plain-English journey steps into selectors, self-healing b
 | `sg-dispatch-journeys` | every 15 min | `claim_due_journeys()` claims due journeys on paid plans, and `/api/v1/internal/cron/dispatch` pushes them to the `sg-journey-runs` queue. If a push fails, the runs are released and retried at the next sweep. |
 | `sg-monday-digest` | hourly at :02 | `/api/v1/internal/cron/digest` sends a Slack and email digest to each workspace whose local time is Monday 08:00. |
 | `sg-past-due-pause` | hourly at :10 | Pauses workspaces that are still `past_due` after 72 hours. |
+| `sg-expire-stuck-runs` | hourly at :20 | Marks runs still queued or running after 3 hours as errors (no browser picked them up) and releases any parent waiting on them. |
 | `sg-retention-purge` | daily at 03:30 | Deletes free audits after 7 days, Site-plan runs after 90 days and Agency/Scale runs after 180 days, plus stale rate-limit and Paddle rows. |
 | CMP canary (GitHub Actions) | Sundays 04:00 | Checks the cookie-banner selectors against the CMP vendors' own sites. The job fails on real selector drift. |
 
 ## Status
 
-The backend, PLG scanner, 3-state auditor, billing webhooks, agency status pages and core tests are implemented (sprints 1–4).
+Release 1.1 (launch-ready) is done. Monitoring closes the loop: a failing run is re-checked after 60 seconds, a confirmed failure opens an incident with an AI fix ticket and alerts Slack and email, and the next passing run resolves it. Customers can run a journey on demand, read every run in plain English, edit or delete journeys, send test alerts, manage their subscription in Paddle's portal and allowlist SignalGuard behind bot protection. Terms, Privacy and Refund pages, a getting-started checklist and branded 404/error pages are in place.
 
-Also done: the SEO tool pages, CI, scheduled dispatch, the Monday digest, data retention and the CMP canary (phases 1 and 3).
-
-The authenticated dashboard is also done (Phase 4a): sign-in, fleet, domains, incidents, settings and billing. The journey builder is done too (Phase 4b). Next: launch (Phase 5). See [docs/ROADMAP.md](docs/ROADMAP.md).
+Next: Release 1.2 (team invites, agency logo, health trends, annual billing). See [docs/PRODUCT-PLAN.md](docs/PRODUCT-PLAN.md) for the plan and [docs/ROADMAP.md](docs/ROADMAP.md) for the build history.

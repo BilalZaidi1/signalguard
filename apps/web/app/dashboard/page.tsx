@@ -1,5 +1,6 @@
-import { Activity, AlertTriangle, Globe, Plus, ScanSearch } from "lucide-react";
-import { PLAN_LIMITS } from "@signalguard/core";
+import { cookies } from "next/headers";
+import { Activity, AlertTriangle, Check, Globe, Plus, ScanSearch } from "lucide-react";
+import { PLAN_LIMITS, normalizeHostname } from "@signalguard/core";
 import { AddDomainForm } from "@/components/dashboard/forms";
 import {
   ArrowUpRight,
@@ -16,6 +17,7 @@ import {
   primaryButton,
   whiteButton,
 } from "@/components/dashboard/ui";
+import { isEmailConfigured } from "@/lib/email";
 import { CATEGORY_LABELS, timeAgo } from "@/lib/format";
 import { getWorkspaceContext } from "@/lib/workspace";
 
@@ -49,13 +51,15 @@ function firstName(workspaceName: string, email: string | undefined) {
   return local ? local.charAt(0).toUpperCase() + local.slice(1) : workspaceName;
 }
 
-export default async function FleetPage() {
+export default async function FleetPage({ searchParams }: { searchParams: Promise<{ add?: string }> }) {
   const { supabase, user, workspace } = await getWorkspaceContext();
+  const { add } = await searchParams;
+  const pendingHost = normalizeHostname(add ?? (await cookies()).get("sg_add_domain")?.value ?? "") ?? undefined;
   const plan = PLAN_LIMITS[workspace.plan_tier];
   const tz = workspace.digest_timezone || "UTC";
   const since = new Date(Date.now() - 7 * DAY_MS).toISOString();
 
-  const [{ data: domainData }, { data: incidentData }, { data: runData }] = await Promise.all([
+  const [{ data: domainData }, { data: incidentData }, { data: runData }, { count: passedJourneyRuns }] = await Promise.all([
     supabase
       .from("domains")
       .select("id, hostname, last_health_score, last_verified_at, is_paused_by_plan, journeys(count)")
@@ -75,6 +79,12 @@ export default async function FleetPage() {
       .gte("created_at", since)
       .order("created_at", { ascending: true })
       .limit(1000),
+    supabase
+      .from("audit_runs")
+      .select("id", { count: "exact", head: true })
+      .eq("workspace_id", workspace.id)
+      .not("journey_id", "is", null)
+      .in("status", ["passed", "warning", "failed", "transient_recovered"]),
   ]);
 
   const domains = (domainData ?? []) as DomainRow[];
@@ -116,6 +126,29 @@ export default async function FleetPage() {
     if (i !== undefined) week[i]!.runs++;
   }
   const weekRuns = week.reduce((s, w) => s + w.runs, 0);
+
+  // Getting started: signup → first verified journey is the activation metric.
+  const firstDomain = domains[0];
+  const domainWithoutJourney = domains.find((d) => (d.journeys[0]?.count ?? 0) === 0);
+  const hasJourney = domains.some((d) => (d.journeys[0]?.count ?? 0) > 0);
+  const alertsReady = Boolean(workspace.slack_webhook_url_enc) || (workspace.email_alerts_enabled !== false && isEmailConfigured());
+  const setupSteps = [
+    { done: domains.length > 0, title: "Add your first domain", body: "The store or client site you want monitored.", href: "#add-domain" },
+    {
+      done: hasJourney,
+      title: "Build a checkout journey",
+      body: "Scan the site and let SignalGuard plan the steps.",
+      href: domainWithoutJourney ?? firstDomain ? `/dashboard/domains/${(domainWithoutJourney ?? firstDomain)!.id}/journeys/new` : "#add-domain",
+    },
+    { done: alertsReady, title: "Choose where alerts go", body: "Connect Slack, or check email alerts.", href: "/dashboard/settings" },
+    {
+      done: (passedJourneyRuns ?? 0) > 0,
+      title: "See the first verified run",
+      body: "Use Run now on a journey, or wait for its first slot.",
+      href: firstDomain ? `/dashboard/domains/${firstDomain.id}` : "#add-domain",
+    },
+  ];
+  const setupDone = setupSteps.filter((x) => x.done).length;
   const monthDay = new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "long", day: "numeric" }).format(now);
 
   return (
@@ -129,7 +162,9 @@ export default async function FleetPage() {
             <Hero>
               {plan.domains === 0 ? (
                 <>
-                  <h2 className="max-w-md text-[28px] leading-[1.15] font-semibold tracking-[-0.02em] sm:text-[32px]">Start monitoring your checkout funnels.</h2>
+                  <h2 className="max-w-md text-[28px] leading-[1.15] font-semibold tracking-[-0.02em] sm:text-[32px]">
+                    {pendingHost ? `Start monitoring ${pendingHost}.` : "Start monitoring your checkout funnels."}
+                  </h2>
                   <p className="mt-3 max-w-md text-[15px] text-white/85">
                     Daily journey runs, Slack alerts and the Monday digest start on the Site plan. Free 3-state audits stay unlimited.
                   </p>
@@ -182,10 +217,37 @@ export default async function FleetPage() {
               />
             </div>
 
+            {plan.domains > 0 && setupDone < setupSteps.length && (
+              <Panel title="Get set up" count={`${setupDone} of ${setupSteps.length}`}>
+                <ol className="grid gap-2.5 sm:grid-cols-2">
+                  {setupSteps.map((step, i) => (
+                    <li key={step.title}>
+                      <a
+                        href={step.href}
+                        className={`flex items-start gap-3 rounded-[18px] p-4 transition-colors ${step.done ? "bg-surface/60" : "bg-surface hover:bg-white/70"}`}
+                      >
+                        <span
+                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold ${
+                            step.done ? "bg-forest text-white" : "border border-border-strong text-ink-secondary"
+                          }`}
+                        >
+                          {step.done ? <Check className="h-4 w-4" /> : i + 1}
+                        </span>
+                        <span className="min-w-0">
+                          <span className={`block text-[15px] font-semibold ${step.done ? "text-ink-tertiary line-through" : ""}`}>{step.title}</span>
+                          <span className="block text-[13px] text-ink-secondary">{step.body}</span>
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </Panel>
+            )}
+
             {plan.domains > 0 && (
               <Panel title="Monitored domains" count={`${domains.length} domain${domains.length === 1 ? "" : "s"}`}>
                 <div id="add-domain" className="mb-3 scroll-mt-6">
-                  <AddDomainForm disabled={atLimit} />
+                  <AddDomainForm disabled={atLimit} defaultHostname={pendingHost} />
                   {atLimit && (
                     <p className="mt-2 px-1 text-[13px] text-ink-secondary">
                       Domain limit reached. <a href="/dashboard/billing" className="font-semibold text-forest underline">Upgrade</a> to add more.

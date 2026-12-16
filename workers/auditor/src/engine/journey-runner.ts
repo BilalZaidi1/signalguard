@@ -1,3 +1,4 @@
+import { DEFAULT_BROWSER_USER_AGENT } from "@signalguard/core";
 import type { Browser, Page } from "playwright";
 import { installEvaluateShim } from "./browser-shim.ts";
 import {
@@ -101,7 +102,7 @@ export async function runScheduledJourney(
     viewport: { width: 1440, height: 900 },
     userAgent:
       params.customUserAgent ||
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      DEFAULT_BROWSER_USER_AGENT,
     extraHTTPHeaders: params.customHeader
       ? { [params.customHeader.key]: params.customHeader.value }
       : undefined,

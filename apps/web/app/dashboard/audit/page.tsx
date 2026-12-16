@@ -15,6 +15,7 @@ export default async function DashboardAuditPage({ searchParams }: { searchParam
     .select("public_slug, target_url, status, health_score, cmp_detected, proxy_region, created_at")
     .eq("workspace_id", workspace.id)
     .eq("run_type", "manual")
+    .is("journey_id", null)
     .order("created_at", { ascending: false })
     .limit(20);
 

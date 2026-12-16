@@ -33,7 +33,16 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
     <div>
       <PageHeader
         title={CATEGORY_LABELS[incident.category] ?? incident.category}
-        subtitle={<>{incident.domains?.hostname} · {incident.journeys?.name} · opened {timeAgo(incident.created_at)}</>}
+        subtitle={
+          <>
+            <a className="hover:underline" href={`/dashboard/domains/${incident.domain_id}`}>{incident.domains?.hostname}</a>
+            {" · "}
+            <a className="hover:underline" href={`/dashboard/domains/${incident.domain_id}/journeys/${incident.journey_id}`}>{incident.journeys?.name}</a>
+            {" · "}opened {timeAgo(incident.created_at)}
+            {" · "}
+            <a className="font-medium text-forest hover:underline" href={`/dashboard/runs/${incident.latest_run_id}`}>View failing run</a>
+          </>
+        }
         actions={
           <div className="flex items-center gap-2">
             <Badge value={incident.severity} />
@@ -69,7 +78,14 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
         <CopyButton value={incident.ai_fix_markdown} label="Copy developer ticket (Markdown)" />
       </Card>
 
-      <Card title="Payload diff: last good run → failing run">
+      <Card
+        title="Payload diff: last good run → failing run"
+        action={
+          lastGood ? (
+            <a className="text-[13px] font-medium text-forest hover:underline" href={`/dashboard/runs/${lastGood.id}`}>Last good run</a>
+          ) : undefined
+        }
+      >
         {diff.length === 0 ? (
           <p className="text-[13px] text-ink-secondary">No baseline run is stored for comparison yet.</p>
         ) : (

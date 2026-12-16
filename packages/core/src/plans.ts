@@ -61,3 +61,15 @@ export function diffLines(before: string, after: string, maxLines = 800): DiffLi
   while (j < b.length) out.push({ kind: "added", text: b[j++]! });
   return out;
 }
+
+/** The desktop Chrome User-Agent every SignalGuard browser presents unless a domain sets its own. */
+export const DEFAULT_BROWSER_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+/** Header that firewalls can allowlist; its value is a per-domain secret. */
+export const ALLOWLIST_HEADER_NAME = "X-SignalGuard-Key";
+
+/** Standard UA plus an identifying token, so the browser still renders like Chrome but is recognisable in WAF rules. */
+export function allowlistUserAgent(token: string): string {
+  return `${DEFAULT_BROWSER_USER_AGENT} SignalGuardMonitor/1.0 (id:${token})`;
+}

@@ -1,3 +1,4 @@
+import { DEFAULT_BROWSER_USER_AGENT } from "@signalguard/core";
 import type { Browser, Page } from "playwright";
 import {
   assertPublicHostnameDns,
@@ -138,7 +139,7 @@ export async function scanSiteForJourneys(
     viewport: { width: 1440, height: 900 },
     userAgent:
       input.customUserAgent ||
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      DEFAULT_BROWSER_USER_AGENT,
     extraHTTPHeaders: input.customHeader ? { [input.customHeader.key]: input.customHeader.value } : undefined,
   });
   await installEvaluateShim(context);
