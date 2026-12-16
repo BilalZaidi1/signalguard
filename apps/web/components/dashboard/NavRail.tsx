@@ -1,11 +1,12 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { CreditCard, LayoutGrid, LogOut, Settings, ShieldAlert } from "lucide-react";
+import { CreditCard, LayoutGrid, LogOut, Settings, ShieldAlert, ScanSearch } from "lucide-react";
 import { LogoMark } from "./ui";
 
 const MAIN = [
   { href: "/dashboard", label: "Fleet overview", icon: LayoutGrid, exact: true },
+  { href: "/dashboard/audit", label: "Audit", icon: ScanSearch },
   { href: "/dashboard/incidents", label: "Incidents", icon: ShieldAlert },
 ];
 const ACCOUNT = [

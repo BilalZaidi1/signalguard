@@ -147,7 +147,7 @@ export default async function FleetPage() {
                       ? `${weekRuns} monitoring run${weekRuns === 1 ? "" : "s"} across your fleet in the last 7 days.`
                       : "Add a domain and a checkout journey to start daily monitoring."}
                   </p>
-                  <a href="/" className={`${whiteButton} mt-6`}>
+                  <a href="/dashboard/audit" className={`${whiteButton} mt-6`}>
                     <ScanSearch className="h-4 w-4" /> Run a 3-state audit
                   </a>
                 </>
@@ -218,8 +218,8 @@ export default async function FleetPage() {
             </div>
             <WeekStrip week={week} />
             <div className="flex items-center justify-between gap-2 px-1">
-              <a href="/" className="inline-flex items-center gap-1.5 text-[14px] font-medium text-ink-primary hover:text-forest">
-                <ScanSearch className="h-4 w-4" /> Free audit
+              <a href="/dashboard/audit" className="inline-flex items-center gap-1.5 text-[14px] font-medium text-ink-primary hover:text-forest">
+                <ScanSearch className="h-4 w-4" /> Run an audit
               </a>
               {plan.domains > 0 && (
                 <a href="#add-domain" className={primaryButton}>

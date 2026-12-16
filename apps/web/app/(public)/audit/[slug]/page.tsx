@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getSupabaseServiceClient } from "@/lib/supabase";
-import { AuditReportView, type PublicAuditPayload } from "@/components/audit/AuditReportView";
-import type { AuditFinding } from "@signalguard/core";
+import { AuditReportView } from "@/components/audit/AuditReportView";
+import { toAuditPayload, type AuditRunRow } from "@/lib/audit-report";
 import { SiteNav } from "@/components/site/SiteNav";
 
 export const revalidate = 3600;
@@ -62,37 +62,7 @@ export default async function PublicAuditPage({
     );
   }
 
-  const findings = (run.findings_json ?? []) as AuditFinding[];
-  const firstFinding = findings[0];
-
-  const payload: PublicAuditPayload = {
-    audit_id: run.id,
-    public_slug: run.public_slug,
-    target_url: run.target_url,
-    hostname,
-    proxy_region: run.proxy_region,
-    status: run.status,
-    health_score: run.health_score ?? 0,
-    cmp_detected: run.cmp_detected,
-    duration_ms: run.duration_ms ?? 0,
-    created_at: run.created_at,
-    expires_at: run.expires_at,
-    consent_results: run.consent_results as PublicAuditPayload["consent_results"],
-    findings,
-    ai_fix_preview: firstFinding
-      ? {
-          unlocked_issue_index: 0,
-          locked_remaining_count: Math.max(0, findings.length - 1),
-          executive_impact: firstFinding.summary,
-          remediation_steps: [
-            `Inspect ${firstFinding.vendor.toUpperCase()} (${firstFinding.tag_id ?? "tag"}) inside Google Tag Manager Consent Overview.`,
-            "Ensure ad_storage and analytics_storage default to 'denied' prior to user CMP interaction.",
-          ],
-          code_or_gtm_snippet:
-            "gtag('consent', 'default', { ad_storage: 'denied', analytics_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });",
-        }
-      : null,
-  };
+  const payload = toAuditPayload(run as AuditRunRow);
 
   return (
     <div className="min-h-screen">

@@ -49,7 +49,7 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
           <span className="flex items-center gap-1.5 text-[14px] text-white/85">
             <Clock className="h-4 w-4" /> Verified {timeAgo(domain.last_verified_at)}
           </span>
-          <a href={`/?url=${encodeURIComponent(`https://${domain.hostname}`)}`} className={whiteButton}>
+          <a href={`/dashboard/audit?url=${encodeURIComponent(`https://${domain.hostname}`)}`} className={whiteButton}>
             <ScanSearch className="h-4 w-4" /> Run 3-state audit
           </a>
         </div>

@@ -22,7 +22,15 @@ const INITIAL_PHASES: PhaseState[] = [
   { step: 5, label: "Decoding Consent Mode v2 (gcs/gcd) & scoring health", done: false },
 ];
 
-export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
+export function HomepageScanner({
+  initialUrl = "",
+  mode = "public",
+}: {
+  initialUrl?: string;
+  /** "app" runs the audit for the signed-in workspace and opens the report inside the dashboard. */
+  mode?: "public" | "app";
+}) {
+  const inApp = mode === "app";
   const router = useRouter();
   const prefersReduced = useReducedMotion();
   const [url, setUrl] = useState(initialUrl);
@@ -39,7 +47,7 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!url.trim() || running) return;
-    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+    if (!inApp && TURNSTILE_SITE_KEY && !turnstileToken) {
       setErrorMsg("Please complete the bot check, then run the audit.");
       return;
     }
@@ -50,7 +58,7 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
     setPhases(INITIAL_PHASES);
 
     try {
-      const res = await fetch("/api/v1/audits/public", {
+      const res = await fetch(inApp ? "/api/v1/audits/workspace" : "/api/v1/audits/public", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -104,7 +112,7 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
 
       es.addEventListener("result", () => {
         es.close();
-        router.push(`/audit/${public_slug}`);
+        router.push(inApp ? `/dashboard/audit/${public_slug}` : `/audit/${public_slug}`);
       });
 
       es.addEventListener("error", (evt) => {
@@ -176,7 +184,7 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
           </button>
         </div>
 
-        <Turnstile onToken={handleToken} resetKey={turnstileResetKey} />
+        {!inApp && <Turnstile onToken={handleToken} resetKey={turnstileResetKey} />}
 
         {errorMsg && (
           <div

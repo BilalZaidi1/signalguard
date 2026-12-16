@@ -193,7 +193,10 @@ function PhaseColumn({
   );
 }
 
-export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
+export function AuditReportView({ audit, inApp = false }: { audit: PublicAuditPayload; inApp?: boolean }) {
+  // Inside the dashboard the user is already a customer: CTAs add the domain to monitoring.
+  const monitorHref = inApp ? "/dashboard#add-domain" : "/login";
+  const shareUrl = () => (inApp ? `${window.location.origin}/audit/${audit.public_slug}` : window.location.href);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedTicket, setCopiedTicket] = useState(false);
   const [mobileTab, setMobileTab] = useState<ConsentPhase>("pre_consent");
@@ -217,7 +220,7 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
           : "CRITICAL RISK";
 
   async function handleCopyLink() {
-    await navigator.clipboard.writeText(window.location.href);
+    await navigator.clipboard.writeText(shareUrl());
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
   }
@@ -238,7 +241,7 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
       audit.ai_fix_preview.code_or_gtm_snippet,
       "```",
       "",
-      `Full 3-State Audit Trace: ${window.location.href}`,
+      `Full 3-State Audit Trace: ${shareUrl()}`,
     ].join("\n");
 
     await navigator.clipboard.writeText(md);
@@ -281,9 +284,9 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
   ];
 
   return (
-    <div className="mx-auto mt-6 max-w-[1240px] px-3 pb-12 sm:px-6">
-     <div className="rounded-[32px] bg-frame p-2 shadow-[0_24px_60px_-30px_rgb(0_0_0/0.25)] sm:p-3">
-     <div className="rounded-[28px] bg-well p-3 sm:p-4">
+    <div className={inApp ? "" : "mx-auto mt-6 max-w-[1240px] px-3 pb-12 sm:px-6"}>
+     <div className={inApp ? "" : "rounded-[32px] bg-frame p-2 shadow-[0_24px_60px_-30px_rgb(0_0_0/0.25)] sm:p-3"}>
+     <div className={inApp ? "rounded-[28px] bg-[#f8f8f6] p-3 sm:p-4" : "rounded-[28px] bg-well p-3 sm:p-4"}>
       {/* Zone 1: Executive Verdict Header */}
       <header className="rounded-[var(--radius-tile)] bg-surface p-6">
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
@@ -316,13 +319,13 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
               className="inline-flex h-11 items-center gap-2 rounded-full border border-border-hairline bg-surface px-5 text-[13px] font-medium text-ink-primary transition-colors hover:bg-subtle"
             >
               {copiedLink ? <Check className="h-4 w-4 text-status-healthy" /> : <Link2 className="h-4 w-4" />}
-              <span>{copiedLink ? "Link Copied" : "Copy Shareable Link (7d)"}</span>
+              <span>{copiedLink ? "Link Copied" : inApp ? "Copy shareable link" : "Copy Shareable Link (7d)"}</span>
             </button>
             <a
-              href="/login"
+              href={monitorHref}
               className="inline-flex h-11 items-center gap-2 rounded-full bg-forest px-5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
             >
-              <span>Monitor Checkout Funnel</span>
+              <span>{inApp ? "Monitor this domain" : "Monitor Checkout Funnel"}</span>
             </a>
           </div>
         </div>
@@ -439,7 +442,7 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
               {audit.ai_fix_preview.code_or_gtm_snippet}
             </pre>
 
-            {audit.ai_fix_preview.locked_remaining_count > 0 && (
+            {!inApp && audit.ai_fix_preview.locked_remaining_count > 0 && (
               <div className="mt-4 flex items-center justify-between rounded-[14px] border border-border-hairline bg-canvas px-4 py-3 text-[13px]">
                 <span className="flex items-center gap-2 text-ink-secondary">
                   <Lock className="h-4 w-4 text-ink-tertiary" />
@@ -482,19 +485,21 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
                 <Check className="h-4 w-4 text-status-healthy" />
                 60-second clean-session retry before firing Slack alerts
               </li>
+{!inApp && (
               <li className="flex items-center gap-2">
                 <Check className="h-4 w-4 text-status-healthy" />
                 Branded client status pages for agencies ($99/mo for 10 domains)
               </li>
+              )}
             </ul>
           </div>
 
           <div className="mt-6 flex flex-wrap gap-2.5 border-t border-border-hairline pt-4">
             <a
-              href="/login"
+              href={monitorHref}
               className="inline-flex h-11 flex-1 items-center justify-center rounded-full bg-forest px-4 text-[13px] font-medium text-white hover:opacity-90"
             >
-              Activate Daily Monitoring — $39/mo
+              {inApp ? "Add domain and build a checkout journey" : "Activate Daily Monitoring — $39/mo"}
             </a>
           </div>
         </aside>
