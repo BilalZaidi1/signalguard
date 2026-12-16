@@ -1,16 +1,18 @@
 import type { Metadata } from "next";
-import { Urbanist, JetBrains_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const urbanist = Urbanist({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+// Self-hosted (SIL OFL 1.1, see app/fonts/OFL.txt) so builds never depend on Google Fonts.
+const urbanist = localFont({
+  src: "./fonts/Urbanist-latin-variable.woff2",
+  weight: "100 900",
   variable: "--font-urbanist",
   display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
+const jetbrainsMono = localFont({
+  src: "./fonts/JetBrainsMono-latin-variable.woff2",
+  weight: "100 800",
   variable: "--font-jetbrains-mono",
   display: "swap",
 });
