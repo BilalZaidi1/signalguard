@@ -1,3 +1,5 @@
+import { emailShell, escapeHtml, sendEmail } from "./email";
+
 export interface AlertPayload {
   type: "opened" | "resolved";
   severity: "critical" | "warning";
@@ -96,56 +98,27 @@ export async function dispatchResendAlertEmail(
   recipientEmails: string[],
   alert: AlertPayload
 ): Promise<boolean> {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey || recipientEmails.length === 0) return false;
-
   const subject =
     alert.type === "resolved"
       ? `[SignalGuard RESOLVED] ${alert.hostname}: ${alert.categoryLabel}`
       : `[SignalGuard ${alert.severity.toUpperCase()}] ${alert.hostname}: ${alert.categoryLabel}`;
-
-  const badgeColor =
-    alert.type === "resolved"
-      ? "#059669"
-      : alert.severity === "critical"
-        ? "#DC2626"
-        : "#D97706";
-
-  const html = `
-    <div style="font-family:Inter,system-ui,sans-serif;background:#FAFAFA;padding:28px;color:#09090B;">
-      <div style="max-width:580px;margin:0 auto;background:#FFFFFF;border:1px solid #E4E4E7;border-radius:10px;padding:24px;">
-        <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:${badgeColor};">
-          ${alert.type === "resolved" ? "INCIDENT RESOLVED" : `${alert.severity.toUpperCase()} · VERIFIED ACROSS 2 RUNS`}
-        </div>
-        <h2 style="margin:8px 0 4px;font-size:20px;">${alert.hostname}</h2>
-        <div style="font-size:13px;color:#52525B;margin-bottom:16px;">Journey: ${alert.journeyName}</div>
-        <p style="font-size:14px;line-height:1.5;margin:0 0 16px;">${alert.executiveImpact}</p>
-        ${
-          alert.type === "opened" && alert.remediationSteps.length > 0
-            ? `<ol style="padding-left:20px;font-size:13px;color:#52525B;line-height:1.6;">
-                ${alert.remediationSteps.map((s) => `<li>${s}</li>`).join("")}
-               </ol>`
-            : ""
-        }
-        <a href="${alert.incidentUrl}" style="display:inline-block;margin-top:16px;background:#09090B;color:#FFFFFF;text-decoration:none;padding:10px 18px;border-radius:6px;font-size:13px;font-weight:500;">
-          ${alert.type === "resolved" ? "View Recovery Run" : "Open Trace & Copy Developer Ticket →"}
-        </a>
-      </div>
-    </div>`;
-
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      from: "SignalGuard Alerts <alerts@signalguard.dev>",
-      to: recipientEmails,
-      subject,
-      html,
-    }),
+  const color = alert.type === "resolved" ? "#3d6b51" : alert.severity === "critical" ? "#e5484d" : "#b58f00";
+  const steps =
+    alert.type === "opened" && alert.remediationSteps.length > 0
+      ? `<ol style="padding-left:20px;font-size:14px;color:#5f5f5b;line-height:1.6;">${alert.remediationSteps
+          .slice(0, 5)
+          .map((s) => `<li>${escapeHtml(s)}</li>`)
+          .join("")}</ol>`
+      : "";
+  const html = emailShell({
+    eyebrow: alert.type === "resolved" ? "Incident resolved" : `${alert.severity} · confirmed across 2 runs`,
+    eyebrowColor: color,
+    title: alert.hostname,
+    body: `<div style="font-size:14px;color:#5f5f5b;margin-bottom:14px;">Journey: ${escapeHtml(alert.journeyName)} · ${escapeHtml(alert.categoryLabel)}</div>
+      <p style="font-size:15px;line-height:1.55;margin:0 0 10px;">${escapeHtml(alert.executiveImpact)}</p>${steps}`,
+    ctaLabel: alert.type === "resolved" ? "View incident" : "Open trace & copy developer ticket",
+    ctaUrl: alert.incidentUrl,
   });
-
+  const res = await sendEmail({ to: recipientEmails, subject, html });
   return res.ok;
 }

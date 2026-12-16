@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { nanoid } from "nanoid";
 import { z } from "zod";
-import { constantTimeEqualStrings, decryptSecret, hashSha256Hex } from "@/lib/crypto";
+import { constantTimeEqualStrings, hashSha256Hex } from "@/lib/crypto";
+import { startJourneyRuns } from "@/lib/journey-runs";
 import { getSupabaseServiceClient } from "@/lib/supabase";
 
 const DeployBodySchema = z
@@ -156,57 +157,20 @@ export async function POST(
     );
   }
 
-  const decryptedHeaderVal = domain.custom_header_val_enc
-    ? decryptSecret(domain.custom_header_val_enc)
-    : null;
-
-  const triggeredRunIds: string[] = [];
-  const queueDispatchUrl = process.env.WORKER_QUEUE_DISPATCH_URL;
-  const workerSecret = process.env.INTERNAL_CALLBACK_SECRET;
-
-  for (const j of journeys) {
-    const { data: runRow } = await supabase
-      .from("audit_runs")
-      .insert({
-        workspace_id: domain.workspace_id,
-        domain_id: domain.id,
-        journey_id: j.id,
-        target_url: j.start_url,
-        proxy_region: j.proxy_region,
-        run_type: "webhook_deploy",
-        status: "queued",
-      })
-      .select("id")
-      .single();
-
-    if (!runRow) continue;
-    triggeredRunIds.push(runRow.id);
-
-    if (queueDispatchUrl && workerSecret) {
-      await fetch(queueDispatchUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${workerSecret}`,
+  const started = await startJourneyRuns(supabase, domain, journeys, "webhook_deploy");
+  if (started.runIds.length === 0) {
+    return NextResponse.json(
+      {
+        error: {
+          code: "ERR_QUEUE_UNAVAILABLE",
+          message: "Couldn't queue the verification runs. Retry in a minute.",
+          request_id: requestId,
         },
-        body: JSON.stringify({
-          run_id: runRow.id,
-          journey_id: j.id,
-          domain_id: domain.id,
-          workspace_id: domain.workspace_id,
-          start_url: j.start_url,
-          steps: j.steps_json,
-          assertions: j.baseline_assertions,
-          custom_user_agent: domain.custom_user_agent,
-          custom_header:
-            domain.custom_header_key && decryptedHeaderVal
-              ? { key: domain.custom_header_key, value: decryptedHeaderVal }
-              : null,
-          is_confirmation_retry: false,
-        }),
-      });
-    }
+      },
+      { status: 502, headers: { "X-Request-Id": requestId } }
+    );
   }
+  const triggeredRunIds = started.runIds;
 
   await supabase
     .from("domains")

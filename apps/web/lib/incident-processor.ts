@@ -15,7 +15,8 @@ export interface ProcessedCallbackInput {
   consoleErrors: string[];
   updatedSteps?: unknown[] | null;
   decryptedSlackUrl?: string | null;
-  ownerEmail?: string | null;
+  /** Workspace members who get email alerts (empty when email alerts are off). */
+  alertEmails?: string[];
 }
 
 export async function processJourneyIncidentLifecycle(
@@ -23,6 +24,7 @@ export async function processJourneyIncidentLifecycle(
 ): Promise<void> {
   const supabase = getSupabaseServiceClient();
   const appBase = process.env.NEXT_PUBLIC_APP_URL || "https://signalguard.dev";
+  const emails = input.alertEmails ?? [];
 
   const { data: journey } = await supabase
     .from("journeys")
@@ -42,13 +44,18 @@ export async function processJourneyIncidentLifecycle(
       .eq("id", journey.id);
   }
 
-  // Case 1: Confirmation retry PASSED -> mark Run #1 transient_recovered (zero alerts)
-  if (input.isConfirmationRetry && input.status === "passed" && input.parentRunId) {
+  // Case 1: the confirmation retry settles run #1. Passed -> run #1 was transient (no alert),
+  // and we fall through so open incidents resolve too. Anything else -> run #1 is no longer
+  // waiting; a confirmed failure opens incidents below, a blocked/errored retry is inconclusive.
+  if (input.isConfirmationRetry && input.parentRunId) {
     await supabase
       .from("audit_runs")
-      .update({ status: "transient_recovered", awaiting_confirmation: false })
+      .update(
+        input.status === "passed"
+          ? { status: "transient_recovered", awaiting_confirmation: false }
+          : { awaiting_confirmation: false }
+      )
       .eq("id", input.parentRunId);
-    return;
   }
 
   // Case 2: Scheduled run PASSED -> resolve any open/muted incidents on this journey
@@ -79,10 +86,10 @@ export async function processJourneyIncidentLifecycle(
           categoryLabel: inc.category.replace(/_/g, " "),
           executiveImpact: `All baseline tracking & consent checks passed on ${hostname}.`,
           remediationSteps: [],
-          incidentUrl: `${appBase}/incidents/${inc.id}`,
+          incidentUrl: `${appBase}/dashboard/incidents/${inc.id}`,
         };
         if (input.decryptedSlackUrl) await dispatchSlackWebhook(input.decryptedSlackUrl, alert);
-        if (input.ownerEmail) await dispatchResendAlertEmail([input.ownerEmail], alert);
+        if (emails.length > 0) await dispatchResendAlertEmail(emails, alert);
       }
     }
     return;
@@ -91,7 +98,7 @@ export async function processJourneyIncidentLifecycle(
   // Case 3: Run #1 awaiting 60s confirmation -> do not open incidents yet
   if (input.awaitingConfirmation) return;
 
-  // Case 4: Confirmed failure (Run #2 failed) -> Deduplicate, Triage via GPT-6.1 Terra, Alert
+  // Case 4: confirmed failure (run #2 failed too) -> deduplicate, AI triage, alert
   if (!input.isConfirmationRetry || input.violations.length === 0) return;
 
   const { data: lastGood } = await supabase
@@ -132,7 +139,7 @@ export async function processJourneyIncidentLifecycle(
 
     // Generate AI Root-Cause Ticket strictly on new confirmed incident
     const newIncidentId = existing?.id ?? crypto.randomUUID();
-    const incidentUrl = `${appBase}/incidents/${newIncidentId}`;
+    const incidentUrl = `${appBase}/dashboard/incidents/${newIncidentId}`;
 
     const ticket = await generateIncidentFixTicket({
       hostname,
@@ -185,6 +192,6 @@ export async function processJourneyIncidentLifecycle(
     };
 
     if (input.decryptedSlackUrl) await dispatchSlackWebhook(input.decryptedSlackUrl, alert);
-    if (input.ownerEmail) await dispatchResendAlertEmail([input.ownerEmail], alert);
+    if (emails.length > 0) await dispatchResendAlertEmail(emails, alert);
   }
 }
