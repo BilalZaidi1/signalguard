@@ -341,7 +341,7 @@ describe("llm config", () => {
   });
   it("uses Groq and OpenRouter presets with json_object mode", () => {
     expect(resolveLlmConfig({ LLM_PROVIDER: "groq", LLM_API_KEY: "g" })).toMatchObject({
-      baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", jsonMode: "json_object",
+      baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", jsonMode: "json_object",
     });
     expect(resolveLlmConfig({ LLM_PROVIDER: "OpenRouter", LLM_API_KEY: "o", LLM_MODEL: "x/y:free" })).toMatchObject({
       baseUrl: "https://openrouter.ai/api/v1", model: "x/y:free",

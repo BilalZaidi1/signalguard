@@ -55,7 +55,7 @@ The AI steps (turning plain-English journey steps into selectors, self-healing b
 
 | `LLM_PROVIDER` | Default model | Notes |
 | --- | --- | --- |
-| `groq` | `llama-3.3-70b-versatile` | Free tier, fast. Recommended for testing. Key from console.groq.com. |
+| `groq` | `openai/gpt-oss-120b` | Free tier, fast. Recommended for testing. Key from console.groq.com. |
 | `openrouter` | `meta-llama/llama-3.3-70b-instruct:free` | Free models change often; override with `LLM_MODEL`. |
 | `openai` (default) | `gpt-6.1-terra` | Uses strict JSON schemas. `OPENAI_API_KEY` also works. |
 

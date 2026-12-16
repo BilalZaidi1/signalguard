@@ -16,7 +16,7 @@ export interface LlmConfig {
 
 const PRESETS: Record<LlmProvider, Omit<LlmConfig, "apiKey" | "provider">> = {
   openai: { baseUrl: "https://api.openai.com/v1", model: "gpt-6.1-terra", jsonMode: "json_schema", timeoutMs: 8_000 },
-  groq: { baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", jsonMode: "json_object", timeoutMs: 15_000 },
+  groq: { baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", jsonMode: "json_object", timeoutMs: 15_000 },
   openrouter: { baseUrl: "https://openrouter.ai/api/v1", model: "meta-llama/llama-3.3-70b-instruct:free", jsonMode: "json_object", timeoutMs: 20_000 },
 };
 
