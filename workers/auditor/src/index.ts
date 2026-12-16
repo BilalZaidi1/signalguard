@@ -2,6 +2,7 @@ import { launch } from "@cloudflare/playwright";
 import { resolveLlmConfig } from "@signalguard/core";
 import { runThreeStateAudit } from "./engine/auditor.ts";
 import { calibrateJourney } from "./engine/calibrator.ts";
+import { scanSiteForJourneys } from "./engine/site-scanner.ts";
 import { handleJourneyQueueBatch, type JourneyQueueJob, type QueueEnv } from "./queue-consumer.ts";
 
 export interface Env extends QueueEnv {
@@ -114,11 +115,66 @@ async function handleCalibrate(request: Request, env: Env): Promise<Response> {
     return Response.json({ error: { code: "BAD_INPUT" } }, { status: 422 });
   }
 
-  const browser = await launch(env.MYBROWSER);
+  let browser: Awaited<ReturnType<typeof launch>>;
+  try {
+    browser = await launch(env.MYBROWSER);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error("browser launch failed", msg);
+    return Response.json(
+      { status: "error", error: { code: "BROWSER_UNAVAILABLE", detail: msg.slice(0, 300), message: /429|rate/i.test(msg) ? "The browser pool is busy. Try again in a minute." : "Could not start a browser. Try again shortly." } },
+      { status: 503 }
+    );
+  }
   try {
     const result = await calibrateJourney(browser as unknown as import("playwright").Browser, {
       startUrl: input.start_url,
       instructions: input.instructions as string[],
+      customUserAgent: typeof input.custom_user_agent === "string" ? input.custom_user_agent : null,
+      customHeader:
+        input.custom_header && typeof input.custom_header === "object"
+          ? (input.custom_header as { key: string; value: string })
+          : null,
+      llm: resolveLlmConfig(env),
+    });
+    return Response.json(result);
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+async function handleScanSite(request: Request, env: Env): Promise<Response> {
+  const body = await request.text();
+  const ok = await verifyInternalRequest(
+    body,
+    request.headers.get("X-SG-Timestamp"),
+    request.headers.get("X-SG-Signature"),
+    env.INTERNAL_CALLBACK_SECRET
+  );
+  if (!ok) return Response.json({ error: { code: "UNAUTHORIZED" } }, { status: 401 });
+
+  let input: { start_url?: unknown; custom_user_agent?: unknown; custom_header?: unknown };
+  try {
+    input = JSON.parse(body);
+  } catch {
+    return Response.json({ error: { code: "BAD_JSON" } }, { status: 400 });
+  }
+  if (typeof input.start_url !== "string") return Response.json({ error: { code: "BAD_INPUT" } }, { status: 422 });
+
+  let browser: Awaited<ReturnType<typeof launch>>;
+  try {
+    browser = await launch(env.MYBROWSER);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error("browser launch failed", msg);
+    return Response.json(
+      { status: "error", error: { code: "BROWSER_UNAVAILABLE", detail: msg.slice(0, 300), message: /429|rate/i.test(msg) ? "The browser pool is busy. Try again in a minute." : "Could not start a browser. Try again shortly." } },
+      { status: 503 }
+    );
+  }
+  try {
+    const result = await scanSiteForJourneys(browser as unknown as import("playwright").Browser, {
+      startUrl: input.start_url,
       customUserAgent: typeof input.custom_user_agent === "string" ? input.custom_user_agent : null,
       customHeader:
         input.custom_header && typeof input.custom_header === "object"
@@ -137,6 +193,9 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/v1/calibrate" && request.method === "POST") {
       return handleCalibrate(request, env);
+    }
+    if (url.pathname === "/v1/scan-site" && request.method === "POST") {
+      return handleScanSite(request, env);
     }
     const match = url.pathname.match(/^\/v1\/audits\/([a-f0-9-]+)\/stream$/i);
 

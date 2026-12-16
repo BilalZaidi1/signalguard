@@ -27,7 +27,7 @@ export default async function NewJourneyPage({ params }: { params: Promise<{ id:
         </nav>
         <h1 className="mt-2 text-[34px] leading-tight font-semibold tracking-[-0.02em] sm:text-[44px]">New journey</h1>
         <p className="mt-2 max-w-xl text-[15px] text-white/85">
-          Describe the checkout steps in plain English, run a calibration, then lock in which tracking events must fire.
+          Scan the store to plan the steps (or write them yourself), run a calibration, then lock in which tracking events must fire.
         </p>
         <p className="mt-4 inline-flex rounded-full bg-white/15 px-3 py-1 text-[13px]">{count ?? 0} of {plan.activeJourneys} active journeys used</p>
       </Hero>

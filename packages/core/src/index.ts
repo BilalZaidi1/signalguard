@@ -9,4 +9,5 @@ export * from "./scheduling/schedule.ts";
 export * from "./plans.ts";
 export * from "./journeys/baseline.ts";
 export * from "./journeys/schema.ts";
+export * from "./journeys/planner.ts";
 export * from "./llm.ts";

@@ -1,0 +1,86 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { PLAN_LIMITS, urlBelongsToDomain } from "@signalguard/core";
+import { decryptSecret } from "@/lib/crypto";
+import { enforcePublicIpRateLimit, signInternalRequest } from "@/lib/security";
+import { createSupabaseServerClient } from "@/lib/supabase-server";
+
+export const runtime = "nodejs";
+export const maxDuration = 120;
+
+const SCANS_PER_HOUR = 10;
+
+const BodySchema = z.object({
+  domain_id: z.string().uuid(),
+  start_url: z.string().url().max(2000).optional(),
+});
+
+function fail(code: string, message: string, status: number) {
+  return NextResponse.json({ error: { code, message } }, { status });
+}
+
+/** Crawls the domain in a real browser and returns suggested journeys for the builder. */
+export async function POST(req: NextRequest) {
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return fail("UNAUTHORIZED", "Sign in again.", 401);
+
+  const parsed = BodySchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return fail("BAD_INPUT", "Pick a domain to scan.", 422);
+
+  // RLS: only returns the domain if the user is a member of its workspace.
+  const { data: domain } = await supabase
+    .from("domains")
+    .select("id, hostname, workspace_id, custom_user_agent, custom_header_key, custom_header_val_enc, workspaces(plan_tier)")
+    .eq("id", parsed.data.domain_id)
+    .maybeSingle();
+  if (!domain) return fail("NOT_FOUND", "Domain not found.", 404);
+
+  const tier = (domain.workspaces as unknown as { plan_tier: keyof typeof PLAN_LIMITS } | null)?.plan_tier ?? "free";
+  if (PLAN_LIMITS[tier].activeJourneys === 0) return fail("PLAN_REQUIRED", "Journeys start on the Site plan.", 403);
+
+  const startUrl = parsed.data.start_url ?? `https://${domain.hostname}/`;
+  if (!urlBelongsToDomain(startUrl, domain.hostname)) return fail("URL_OUTSIDE_DOMAIN", `The URL must be on ${domain.hostname}.`, 422);
+
+  const rl = await enforcePublicIpRateLimit(`plan:${domain.workspace_id}`, SCANS_PER_HOUR);
+  if (!rl.allowed) return fail("RATE_LIMITED", `Scan limit reached. Try again in ${Math.ceil(rl.retryAfterSec / 60)} min.`, 429);
+
+  const workerUrl = process.env.AUDITOR_WORKER_URL ?? process.env.NEXT_PUBLIC_WORKER_STREAM_BASE_URL;
+  if (!workerUrl) return fail("NOT_CONFIGURED", "Auditor worker URL is not configured.", 500);
+
+  let customHeader: { key: string; value: string } | null = null;
+  if (domain.custom_header_key && domain.custom_header_val_enc) {
+    try {
+      customHeader = { key: domain.custom_header_key, value: decryptSecret(domain.custom_header_val_enc) };
+    } catch {
+      customHeader = null;
+    }
+  }
+
+  const body = JSON.stringify({ start_url: startUrl, custom_user_agent: domain.custom_user_agent, custom_header: customHeader });
+  const call = () =>
+    fetch(`${workerUrl.replace(/\/$/, "")}/v1/scan-site`, {
+      method: "POST",
+      headers: signInternalRequest(body),
+      body,
+      signal: AbortSignal.timeout(100_000),
+    });
+  try {
+    let res = await call();
+    // The browser pool can be briefly busy; one retry covers most of it.
+    if (res.status === 503) {
+      await new Promise((r) => setTimeout(r, 8_000));
+      res = await call();
+    }
+    if (res.status === 503) return fail("BROWSER_BUSY", "All scan browsers are busy right now. Try again in a minute.", 503);
+    if (!res.ok) return fail("WORKER_ERROR", `The browser worker returned HTTP ${res.status}.`, 502);
+    const result = (await res.json()) as { plans?: { start_url: string }[] } & Record<string, unknown>;
+    // Defence in depth: never hand the builder a start URL outside the domain.
+    result.plans = (result.plans ?? []).filter((p) => urlBelongsToDomain(p.start_url, domain.hostname));
+    return NextResponse.json(result);
+  } catch {
+    return fail("WORKER_TIMEOUT", "The site scan did not finish in time. Try again, or enter the steps yourself.", 504);
+  }
+}

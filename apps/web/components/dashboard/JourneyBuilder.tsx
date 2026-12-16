@@ -38,6 +38,44 @@ const TEMPLATES: Record<string, string[]> = {
   "Lead form": ["Click Accept all on the cookie banner", "Fill the email field with qa+signalguard@example.com", "Click the Submit button"],
 };
 
+interface PlannedJourney {
+  kind: "checkout" | "lead_form";
+  name: string;
+  start_url: string;
+  steps: string[];
+  confidence: "high" | "medium" | "low";
+  notes: string[];
+}
+interface SiteScanResponse {
+  status: "ok" | "waf_blocked" | "error";
+  platform: string;
+  cmp_detected: string | null;
+  pages_visited: { kind: string; url: string; title: string }[];
+  plans: PlannedJourney[];
+  plan_source: "ai" | "rules";
+  message: string | null;
+  error?: { message: string };
+}
+
+const SCAN_STAGES = [
+  "Opening the homepage in a clean browser",
+  "Detecting the store platform and cookie banner",
+  "Finding a product page",
+  "Reading the Add to cart and checkout buttons",
+  "Looking for lead and newsletter forms",
+  "Planning journeys",
+];
+
+const PLATFORM_LABEL: Record<string, string> = {
+  shopify: "Shopify",
+  woocommerce: "WooCommerce",
+  magento: "Magento",
+  bigcommerce: "BigCommerce",
+  wix: "Wix",
+  squarespace: "Squarespace",
+  unknown: "Custom platform",
+};
+
 const VENDOR_LABEL: Record<string, string> = { ga4: "GA4", google_ads: "Google Ads", meta_pixel: "Meta", tiktok_pixel: "TikTok" };
 
 export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostname: string }) {
@@ -54,13 +92,57 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
   const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, startSave] = useTransition();
 
+  const [scanning, setScanning] = useState(false);
+  const [scanStage, setScanStage] = useState(0);
+  const [scan, setScan] = useState<SiteScanResponse | null>(null);
+  const [scanError, setScanError] = useState("");
+  const [appliedPlan, setAppliedPlan] = useState<number | null>(null);
+
+  async function scanSite() {
+    setScanning(true);
+    setScan(null);
+    setScanError("");
+    setAppliedPlan(null);
+    setScanStage(0);
+    const timer = setInterval(() => setScanStage((s) => Math.min(s + 1, SCAN_STAGES.length - 1)), 4_000);
+    try {
+      const res = await fetch("/api/v1/journeys/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ domain_id: domainId }),
+      });
+      const data = (await res.json()) as SiteScanResponse;
+      if (!res.ok) setScanError(data.error?.message ?? `Scan failed (HTTP ${res.status}).`);
+      else if (data.status !== "ok") setScanError(data.message ?? "The scan could not read this site.");
+      else setScan(data);
+    } catch {
+      setScanError("Network error while scanning.");
+    } finally {
+      clearInterval(timer);
+      setScanning(false);
+    }
+  }
+
+  function applyPlan(i: number, thenCalibrate = false) {
+    const plan = scan?.plans[i];
+    if (!plan) return;
+    setName(plan.name);
+    setStartUrl(plan.start_url);
+    setSteps(plan.steps.slice(0, 6));
+    setAppliedPlan(i);
+    invalidate();
+    if (thenCalibrate) void calibrate({ startUrl: plan.start_url, steps: plan.steps.slice(0, 6) });
+  }
+
   const updateStep = (i: number, v: string) => setSteps((s) => s.map((x, j) => (j === i ? v : x)));
   const invalidate = () => {
     setResult(null);
     setSaveMsg(null);
   };
 
-  async function calibrate() {
+  async function calibrate(override?: { startUrl: string; steps: string[] }) {
+    const useUrl = override?.startUrl ?? startUrl;
+    const useSteps = override?.steps ?? steps;
     setRunning(true);
     setError("");
     invalidate();
@@ -68,7 +150,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
       const res = await fetch("/api/v1/journeys/calibrate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain_id: domainId, start_url: startUrl, instructions: steps.filter((s) => s.trim()) }),
+        body: JSON.stringify({ domain_id: domainId, start_url: useUrl, instructions: useSteps.filter((s) => s.trim()) }),
       });
       const data = (await res.json()) as CalibrationResponse;
       if (!res.ok) {
@@ -108,6 +190,90 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
   const canSave = result?.status === "ok" && enabled.some(Boolean) && !saving;
 
   return (
+    <div className="space-y-6">
+      {/* Site scan → planned journeys */}
+      <section className="relative overflow-hidden rounded-[22px] bg-forest p-5 text-white sm:p-6">
+        <div className="pointer-events-none absolute -top-20 -right-20 h-56 w-56 rounded-full bg-sage/25 blur-3xl" aria-hidden="true" />
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-xl">
+            <p className="text-[13px] font-medium text-white/70">Step 1 · Plan</p>
+            <h2 className="mt-1 text-[22px] font-semibold tracking-[-0.01em]">Scan {hostname} and plan the journey for me</h2>
+            <p className="mt-1 text-[14px] text-white/80">
+              We crawl the store, find a product page and its real Add to cart and checkout buttons, then write the steps. You can edit anything before calibrating.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={scanSite}
+            disabled={scanning || running}
+            className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[14px] font-semibold text-forest transition-transform hover:scale-[1.03] disabled:opacity-60"
+          >
+            {scanning ? "Scanning…" : scan ? "Scan again" : "Scan site & plan journey"}
+          </button>
+        </div>
+
+        {scanning && (
+          <ol className="relative mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {SCAN_STAGES.map((label, i) => (
+              <li key={label} className={`flex items-center gap-2.5 rounded-full px-3.5 py-2 text-[13px] transition-colors ${i < scanStage ? "bg-white/20" : i === scanStage ? "bg-white text-forest" : "bg-white/5 text-white/60"}`}>
+                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${i < scanStage ? "bg-sage text-forest" : i === scanStage ? "bg-forest text-white" : "bg-white/10"}`}>
+                  {i < scanStage ? "✓" : i + 1}
+                </span>
+                {label}
+                {i === scanStage && <span className="ml-auto h-2 w-2 animate-ping rounded-full bg-forest" />}
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {scanError && <p role="alert" className="relative mt-4 rounded-[14px] bg-white/15 px-4 py-3 text-[14px]">{scanError}</p>}
+
+        {scan && (
+          <div className="relative mt-5 space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-[13px]">
+              <span className="rounded-full bg-white/15 px-3 py-1">{PLATFORM_LABEL[scan.platform] ?? scan.platform}</span>
+              <span className="rounded-full bg-white/15 px-3 py-1">Cookie banner: {scan.cmp_detected ?? "none detected"}</span>
+              <span className="rounded-full bg-white/15 px-3 py-1">{scan.pages_visited.length} page{scan.pages_visited.length === 1 ? "" : "s"} read</span>
+              <span className="rounded-full bg-white/15 px-3 py-1">{scan.plan_source === "ai" ? "Planned by AI" : "Planned by rules"}</span>
+            </div>
+            {scan.plans.length === 0 ? (
+              <p className="rounded-[14px] bg-white/15 px-4 py-3 text-[14px]">{scan.message}</p>
+            ) : (
+              <div className="grid gap-3 lg:grid-cols-2">
+                {scan.plans.map((plan, i) => (
+                  <article key={`${plan.name}-${i}`} className={`flex flex-col rounded-[18px] bg-surface p-4 text-ink-primary ${appliedPlan === i ? "ring-4 ring-mustard" : ""}`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[16px] font-semibold">{plan.name}</p>
+                        <p className="mt-0.5 truncate font-mono text-[12px] text-ink-tertiary">{plan.start_url.replace(/^https?:\/\//, "")}</p>
+                      </div>
+                      <Badge value={`${plan.confidence} confidence`} tone={plan.confidence === "high" ? "passed" : plan.confidence === "medium" ? "warning" : "critical"} />
+                    </div>
+                    <ol className="mt-3 space-y-1.5">
+                      {plan.steps.map((st, k) => (
+                        <li key={k} className="flex gap-2.5 text-[13px]">
+                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sage-soft text-[11px] font-semibold text-forest">{k + 1}</span>
+                          {st}
+                        </li>
+                      ))}
+                    </ol>
+                    {plan.notes.length > 0 && (
+                      <ul className="mt-3 space-y-1 text-[12px] text-ink-tertiary">
+                        {plan.notes.map((n) => <li key={n}>· {n}</li>)}
+                      </ul>
+                    )}
+                    <div className="mt-4 flex flex-wrap gap-2 pt-1">
+                      <button type="button" onClick={() => applyPlan(i, true)} disabled={running} className={primaryButton}>Use & calibrate</button>
+                      <button type="button" onClick={() => applyPlan(i)} className={secondaryButton}>{appliedPlan === i ? "Applied — edit below" : "Use this plan"}</button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
     <div className="grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       {/* Left: plain-English definition */}
       <section className="space-y-5 rounded-[18px] border border-border-hairline bg-surface p-5">
@@ -168,7 +334,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
           </div>
         </div>
 
-        <button type="button" onClick={calibrate} disabled={running || steps.filter((s) => s.trim()).length === 0} className={`${primaryButton} w-full`}>
+        <button type="button" onClick={() => calibrate()} disabled={running || steps.filter((s) => s.trim()).length === 0} className={`${primaryButton} w-full`}>
           {running ? "Running in a real browser… (about 30 seconds)" : result ? "Re-run calibration" : "Run calibration"}
         </button>
         {error && <p role="alert" className="text-[13px] text-status-critical">{error}</p>}
@@ -273,7 +439,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
                   <button type="button" onClick={save} disabled={!canSave} className={primaryButton}>
                     {saving ? "Saving…" : "Save journey & start monitoring"}
                   </button>
-                  <button type="button" onClick={calibrate} disabled={running} className={secondaryButton}>Re-run</button>
+                  <button type="button" onClick={() => calibrate()} disabled={running} className={secondaryButton}>Re-run</button>
                   {saveMsg && <p className={`text-[13px] ${saveMsg.ok ? "text-status-healthy" : "text-status-critical"}`}>{saveMsg.text}</p>}
                 </div>
               </div>
@@ -281,6 +447,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
           </>
         )}
       </section>
+    </div>
     </div>
   );
 }
