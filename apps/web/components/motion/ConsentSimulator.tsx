@@ -50,7 +50,7 @@ const CHIP: Record<Outcome, { label: string; cls: string }> = {
 
 const PACKET_COLOR: Record<Outcome, string> = { leak: "bg-coral", fired: "bg-forest", ping: "bg-sage", blocked: "bg-transparent" };
 
-export function ConsentSimulator() {
+export function ConsentSimulator({ heading = true }: { heading?: boolean } = {}) {
   const reduced = useReducedMotion();
   const box = useRef<HTMLDivElement>(null);
   const inView = useInView(box, { margin: "-80px" });
@@ -71,12 +71,14 @@ export function ConsentSimulator() {
   const leaks = VENDORS.filter((v) => v.outcome[active] === "leak").length;
 
   return (
-    <div ref={box} className="rounded-[var(--radius-tile)] bg-surface p-4 sm:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-[14px] text-ink-secondary">Interactive demo · example store</p>
-          <h2 className="text-[28px] leading-tight font-semibold tracking-[-0.02em] sm:text-[32px]">Watch a 3-state audit run</h2>
-        </div>
+    <div ref={box} className="rounded-[28px] bg-surface p-4 shadow-[0_30px_80px_-40px_rgb(0_0_0/0.35)] sm:p-6">
+      <div className={`flex flex-wrap items-end gap-4 ${heading ? "justify-between" : "justify-center"}`}>
+        {heading && (
+          <div>
+            <p className="text-[14px] text-ink-secondary">Interactive demo · example store</p>
+            <h2 className="text-[28px] leading-tight font-semibold tracking-[-0.02em] sm:text-[32px]">Watch a 3-state audit run</h2>
+          </div>
+        )}
         <div role="tablist" aria-label="Consent state" className="flex gap-1.5 rounded-full bg-well p-1.5">
           {STATES.map((s) => (
             <button
