@@ -119,7 +119,7 @@ export default async function BrandedClientStatusPage({
           </span>
         </header>
 
-        <section className="mt-8 rounded-[10px] border border-border-hairline bg-surface p-6">
+        <section className="mt-8 rounded-[22px] border border-border-hairline bg-surface p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-ink-primary">
@@ -147,7 +147,7 @@ export default async function BrandedClientStatusPage({
             return (
               <div
                 key={j.id}
-                className="rounded-[10px] border border-border-hairline bg-surface p-5"
+                className="rounded-[22px] border border-border-hairline bg-surface p-5"
               >
                 <div className="mb-3 flex items-center justify-between">
                   <span className="text-[14px] font-semibold text-ink-primary">{j.name}</span>

@@ -39,7 +39,7 @@ export function LoginForm({ next }: { next: string }) {
 
   if (state === "sent") {
     return (
-      <div className="rounded-[8px] border border-border-hairline bg-surface p-6 text-center">
+      <div className="rounded-[22px] bg-surface p-6 text-center">
         <p className="text-[15px] font-semibold text-ink-primary">Check your inbox</p>
         <p className="mt-2 text-[13px] text-ink-secondary">
           We sent a sign-in link to <span className="font-medium text-ink-primary">{email}</span>.
@@ -49,15 +49,15 @@ export function LoginForm({ next }: { next: string }) {
   }
 
   return (
-    <div className="rounded-[8px] border border-border-hairline bg-surface p-6">
+    <div className="rounded-[22px] bg-surface p-6">
       <button
         type="button"
         onClick={signInWithGoogle}
-        className="flex w-full items-center justify-center rounded-[6px] border border-border-strong bg-surface px-4 py-2.5 text-[14px] font-medium text-ink-primary hover:bg-subtle"
+        className="flex w-full items-center justify-center rounded-full border border-border-hairline bg-surface px-4 py-3 text-[15px] font-medium text-ink-primary hover:bg-subtle"
       >
         Continue with Google
       </button>
-      <div className="my-5 flex items-center gap-3 text-[11px] font-semibold tracking-[0.06em] text-ink-tertiary uppercase">
+      <div className="my-5 flex items-center gap-3 text-[13px] text-ink-tertiary">
         <span className="h-px flex-1 bg-border-hairline" />
         or
         <span className="h-px flex-1 bg-border-hairline" />
@@ -74,12 +74,12 @@ export function LoginForm({ next }: { next: string }) {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@agency.com"
-          className="w-full rounded-[6px] border border-border-strong bg-surface px-3 py-2.5 text-[14px] outline-none focus:border-ink-primary"
+          className="w-full rounded-full border border-border-hairline bg-surface px-4 py-3 text-[15px] outline-none focus:border-forest focus:ring-4 focus:ring-forest/10"
         />
         <button
           type="submit"
           disabled={state === "sending"}
-          className="w-full rounded-[6px] bg-ink-primary px-4 py-2.5 text-[14px] font-medium text-canvas disabled:opacity-60"
+          className="w-full rounded-full bg-forest px-4 py-3 text-[15px] font-medium text-white hover:bg-forest-deep disabled:opacity-60"
         >
           {state === "sending" ? "Sending…" : "Email me a sign-in link"}
         </button>

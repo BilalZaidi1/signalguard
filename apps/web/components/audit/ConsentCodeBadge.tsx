@@ -15,7 +15,7 @@ export function ConsentCodeBadge({
         <Tooltip.Trigger asChild>
           <button
             type="button"
-            className="inline-flex items-center gap-1.5 rounded-[6px] border border-border-hairline bg-subtle px-2 py-0.5 font-mono text-[12px] font-medium text-ink-primary transition-colors hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ink-primary focus-visible:outline-none"
+            className="inline-flex items-center gap-1.5 rounded-[14px] border border-border-hairline bg-subtle px-2 py-0.5 font-mono text-[12px] font-medium text-ink-primary transition-colors hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ink-primary focus-visible:outline-none"
           >
             {consentMode.gcs && <span>gcs={consentMode.gcs}</span>}
             {consentMode.gcd && <span className="text-ink-secondary">gcd={consentMode.gcd}</span>}
@@ -25,7 +25,7 @@ export function ConsentCodeBadge({
         <Tooltip.Portal>
           <Tooltip.Content
             sideOffset={6}
-            className="z-50 max-w-xs rounded-[10px] border border-border-hairline bg-surface p-3 text-[12px] text-ink-primary shadow-[0_8px_24px_-6px_rgba(9,9,11,0.08)]"
+            className="z-50 max-w-xs rounded-[22px] border border-border-hairline bg-surface p-3 text-[12px] text-ink-primary shadow-[0_8px_24px_-6px_rgba(9,9,11,0.08)]"
           >
             <div className="mb-2 text-[11px] font-semibold tracking-[0.06em] text-ink-tertiary uppercase">
               Google Consent Mode v2 Decoded

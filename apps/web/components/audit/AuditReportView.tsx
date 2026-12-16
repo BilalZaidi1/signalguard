@@ -66,7 +66,7 @@ function EventRow({
     <Collapsible.Root
       open={open}
       onOpenChange={setOpen}
-      className={`rounded-[6px] border transition-colors ${
+      className={`rounded-[14px] border transition-colors ${
         isLeak
           ? "border-red-200 bg-status-critical-bg/70"
           : "border-border-hairline bg-canvas"
@@ -133,12 +133,14 @@ function PhaseColumn({
   subtitle,
   phaseData,
   delay,
+  color,
 }: {
   indexLabel: string;
   title: string;
   subtitle: string;
   phaseData: PhaseResult;
   delay: number;
+  color: string;
 }) {
   const prefersReduced = useReducedMotion();
 
@@ -147,20 +149,23 @@ function PhaseColumn({
       initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, delay, ease: [0.16, 1, 0.3, 1] }}
-      className="flex flex-col rounded-[10px] border border-border-hairline bg-surface p-5"
+      className="flex flex-col rounded-[var(--radius-tile)] bg-surface p-2"
     >
-      <div className="mb-4 border-b border-border-hairline pb-3">
-        <div className="text-[11px] font-semibold tracking-[0.06em] text-ink-tertiary uppercase">
-          {indexLabel} · {title}
+      <div className={`mb-3 rounded-[18px] p-4 text-white ${color}`}>
+        <div className="flex items-center justify-between">
+          <span className="text-[16px] font-semibold capitalize">{title.toLowerCase()}</span>
+          <span className="text-[13px] text-white/80 tabular-nums">{indexLabel}</span>
         </div>
-        <div className="mt-1 flex items-center justify-between text-[12px] text-ink-secondary">
-          <span>{subtitle}</span>
-          <span className="font-mono tabular-nums">{phaseData.events.length} hits</span>
+        <div className="mt-4 flex items-center gap-2.5">
+          <span className="text-[32px] leading-none font-semibold tabular-nums">{phaseData.events.length}</span>
+          <span className="rounded-full bg-white px-2 py-0.5 text-[12px] font-semibold text-ink-primary">hits</span>
         </div>
+        <p className="mt-1.5 text-[13px] text-white/85">{subtitle}</p>
       </div>
+      <div className="px-2 pb-2">
 
       {phaseData.state === "no_cmp_detected" ? (
-        <div className="rounded-[6px] border border-dashed border-border-strong bg-subtle/60 p-4 text-[13px] text-ink-secondary">
+        <div className="rounded-[14px] border border-dashed border-border-strong bg-subtle/60 p-4 text-[13px] text-ink-secondary">
           <div className="font-semibold text-ink-primary">No CMP Banner Detected</div>
           <p className="mt-1 text-[12px] leading-relaxed text-ink-secondary">
             Skipped automated consent interaction. If serving EU/UK visitors, ad pixels firing in
@@ -168,12 +173,12 @@ function PhaseColumn({
           </p>
         </div>
       ) : phaseData.state === "cmp_interaction_failed" ? (
-        <div className="rounded-[6px] border border-amber-200 bg-status-warning-bg p-4 text-[12px] text-status-warning">
+        <div className="rounded-[14px] border border-amber-200 bg-status-warning-bg p-4 text-[12px] text-status-warning">
           CMP banner was detected but blocked automated click interaction inside a closed shadow
           root or cross-origin frame.
         </div>
       ) : phaseData.events.length === 0 ? (
-        <div className="rounded-[6px] border border-border-hairline bg-subtle/50 p-4 text-[13px] text-ink-secondary">
+        <div className="rounded-[14px] border border-border-hairline bg-subtle/50 p-4 text-[13px] text-ink-secondary">
           Zero ad or analytics network requests detected in this state.
         </div>
       ) : (
@@ -183,6 +188,7 @@ function PhaseColumn({
           ))}
         </div>
       )}
+      </div>
     </motion.section>
   );
 }
@@ -246,6 +252,7 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
     title: string;
     subtitle: string;
     data: PhaseResult;
+    color: string;
   }> = [
     {
       key: "pre_consent",
@@ -253,6 +260,7 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
       title: "PRE-CONSENT",
       subtitle: "Zero user interaction",
       data: audit.consent_results.pre_consent,
+      color: "bg-mustard",
     },
     {
       key: "reject_all",
@@ -260,6 +268,7 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
       title: "REJECT ALL",
       subtitle: "After clicking Deny / Reject",
       data: audit.consent_results.reject_all,
+      color: "bg-sky",
     },
     {
       key: "accept_all",
@@ -267,20 +276,23 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
       title: "ACCEPT ALL",
       subtitle: "After clicking Allow All",
       data: audit.consent_results.accept_all,
+      color: "bg-violet",
     },
   ];
 
   return (
-    <div className="mx-auto max-w-[1120px] px-4 py-8 sm:px-6">
+    <div className="mx-auto mt-6 max-w-[1240px] px-3 pb-12 sm:px-6">
+     <div className="rounded-[32px] bg-frame p-2 shadow-[0_24px_60px_-30px_rgb(0_0_0/0.25)] sm:p-3">
+     <div className="rounded-[28px] bg-well p-3 sm:p-4">
       {/* Zone 1: Executive Verdict Header */}
-      <header className="rounded-[10px] border border-border-hairline bg-surface p-6">
+      <header className="rounded-[var(--radius-tile)] bg-surface p-6">
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="flex items-center gap-5">
             <HealthScoreGauge score={audit.health_score} />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <StatusPill variant={verdictVariant} label={verdictLabel} />
-                <span className="rounded-[6px] border border-border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
+                <span className="rounded-[14px] border border-border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
                   CMP: {audit.cmp_detected ?? "None Detected"}
                 </span>
                 <span className="font-mono text-[11px] text-ink-tertiary uppercase">
@@ -301,14 +313,14 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
             <button
               type="button"
               onClick={handleCopyLink}
-              className="inline-flex h-10 items-center gap-2 rounded-[6px] border border-border-strong bg-surface px-4 text-[13px] font-medium text-ink-primary transition-colors hover:bg-subtle"
+              className="inline-flex h-11 items-center gap-2 rounded-full border border-border-hairline bg-surface px-5 text-[13px] font-medium text-ink-primary transition-colors hover:bg-subtle"
             >
               {copiedLink ? <Check className="h-4 w-4 text-status-healthy" /> : <Link2 className="h-4 w-4" />}
               <span>{copiedLink ? "Link Copied" : "Copy Shareable Link (7d)"}</span>
             </button>
             <a
-              href={`/#upgrade?domain=${encodeURIComponent(audit.hostname)}`}
-              className="inline-flex h-10 items-center gap-2 rounded-[6px] bg-ink-primary px-4 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
+              href="/login"
+              className="inline-flex h-11 items-center gap-2 rounded-full bg-forest px-5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
             >
               <span>Monitor Checkout Funnel</span>
             </a>
@@ -318,7 +330,7 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
 
       {/* WAF Blocked Dedicated State */}
       {audit.status === "waf_blocked" && (
-        <div className="mt-6 flex items-start gap-3 rounded-[10px] border border-amber-200 bg-status-warning-bg p-5 text-[14px] text-ink-primary">
+        <div className="mt-6 flex items-start gap-3 rounded-[var(--radius-tile)] bg-status-warning-bg p-5 text-[14px] text-ink-primary">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-status-warning" />
           <div>
             <div className="font-semibold">Bot Protection Blocked Headless Verification</div>
@@ -333,15 +345,15 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
       )}
 
       {/* Mobile Segmented Tabs (375px - 1023px) */}
-      <div className="mt-6 grid grid-cols-3 gap-1 rounded-[8px] border border-border-hairline bg-subtle p-1 lg:hidden">
+      <div className="mt-6 grid grid-cols-3 gap-1 rounded-full bg-surface p-1 lg:hidden">
         {phasesMeta.map((p) => (
           <button
             key={p.key}
             type="button"
             onClick={() => setMobileTab(p.key)}
-            className={`rounded-[6px] py-2 text-[12px] font-semibold transition-colors ${
+            className={`rounded-full py-2 text-[12px] font-semibold transition-colors ${
               mobileTab === p.key
-                ? "bg-surface text-ink-primary shadow-xs"
+                ? "bg-forest text-white"
                 : "text-ink-secondary hover:text-ink-primary"
             }`}
           >
@@ -360,6 +372,7 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
               title={p.title}
               subtitle={p.subtitle}
               phaseData={p.data}
+              color={p.color}
               delay={idx * 0.06}
             />
           ))}
@@ -374,6 +387,7 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
                 title={p.title}
                 subtitle={p.subtitle}
                 phaseData={p.data}
+                color={p.color}
                 delay={0}
               />
             ))}
@@ -383,7 +397,7 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
       {/* Zone 3: AI Remediation Preview & Checkout Funnel Gate */}
       <div className="mt-6 grid gap-4 lg:grid-cols-12">
         {audit.ai_fix_preview && (
-          <section className="rounded-[10px] border border-border-hairline bg-surface p-6 lg:col-span-7">
+          <section className="rounded-[var(--radius-tile)] bg-surface p-6 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-hairline pb-4">
               <div>
                 <div className="text-[11px] font-semibold tracking-[0.06em] text-ink-tertiary uppercase">
@@ -396,7 +410,7 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
               <button
                 type="button"
                 onClick={handleCopyTicket}
-                className="inline-flex h-9 min-w-[190px] items-center justify-center gap-2 rounded-[6px] bg-ink-primary px-3.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
+                className="inline-flex h-10 min-w-[190px] items-center justify-center gap-2 rounded-full bg-forest px-3.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
               >
                 {copiedTicket ? (
                   <>
@@ -421,19 +435,19 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
               ))}
             </ol>
 
-            <pre className="mt-4 overflow-x-auto rounded-[6px] border border-border-hairline bg-subtle p-3.5 font-mono text-[12px] text-ink-primary">
+            <pre className="mt-4 overflow-x-auto rounded-[14px] border border-border-hairline bg-subtle p-3.5 font-mono text-[12px] text-ink-primary">
               {audit.ai_fix_preview.code_or_gtm_snippet}
             </pre>
 
             {audit.ai_fix_preview.locked_remaining_count > 0 && (
-              <div className="mt-4 flex items-center justify-between rounded-[6px] border border-border-hairline bg-canvas px-4 py-3 text-[13px]">
+              <div className="mt-4 flex items-center justify-between rounded-[14px] border border-border-hairline bg-canvas px-4 py-3 text-[13px]">
                 <span className="flex items-center gap-2 text-ink-secondary">
                   <Lock className="h-4 w-4 text-ink-tertiary" />
                   <span>
                     +{audit.ai_fix_preview.locked_remaining_count} additional finding(s) detected
                   </span>
                 </span>
-                <a href="/#upgrade" className="font-semibold text-ink-primary underline">
+                <a href="/login" className="font-semibold text-ink-primary underline">
                   Unlock All Fixes
                 </a>
               </div>
@@ -442,7 +456,7 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
         )}
 
         <aside
-          className={`flex flex-col justify-between rounded-[10px] border border-border-hairline bg-surface p-6 ${
+          className={`flex flex-col justify-between rounded-[var(--radius-tile)] bg-surface p-6 ${
             audit.ai_fix_preview ? "lg:col-span-5" : "lg:col-span-12"
           }`}
         >
@@ -477,14 +491,16 @@ export function AuditReportView({ audit }: { audit: PublicAuditPayload }) {
 
           <div className="mt-6 flex flex-wrap gap-2.5 border-t border-border-hairline pt-4">
             <a
-              href="/#upgrade"
-              className="inline-flex h-10 flex-1 items-center justify-center rounded-[6px] bg-ink-primary px-4 text-[13px] font-medium text-white hover:opacity-90"
+              href="/login"
+              className="inline-flex h-11 flex-1 items-center justify-center rounded-full bg-forest px-4 text-[13px] font-medium text-white hover:opacity-90"
             >
               Activate Daily Monitoring — $39/mo
             </a>
           </div>
         </aside>
       </div>
+     </div>
+     </div>
     </div>
   );
 }

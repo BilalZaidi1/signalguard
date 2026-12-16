@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getSupabaseServiceClient } from "@/lib/supabase";
 import { AuditReportView, type PublicAuditPayload } from "@/components/audit/AuditReportView";
 import type { AuditFinding } from "@signalguard/core";
+import { SiteNav } from "@/components/site/SiteNav";
 
 export const revalidate = 3600;
 
@@ -42,7 +43,7 @@ export default async function PublicAuditPage({
   if (run.expires_at && new Date(run.expires_at).getTime() < Date.now()) {
     return (
       <main className="mx-auto flex min-h-screen max-w-lg flex-col items-center justify-center px-4 text-center">
-        <div className="w-full rounded-[10px] border border-border-hairline bg-surface p-8">
+        <div className="w-full rounded-[28px] bg-surface p-8 shadow-[0_24px_60px_-30px_rgb(0_0_0/0.25)]">
           <div className="text-[11px] font-semibold tracking-[0.06em] text-ink-tertiary uppercase">
             Audit Expired · HTTP 410
           </div>
@@ -52,7 +53,7 @@ export default async function PublicAuditPage({
           </p>
           <a
             href={`/?url=${encodeURIComponent(run.target_url)}`}
-            className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-[6px] bg-ink-primary px-5 text-[14px] font-medium text-white hover:opacity-90"
+            className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-full bg-forest px-5 text-[14px] font-medium text-white hover:opacity-90"
           >
             Run Fresh 20-Second Scan Now →
           </a>
@@ -94,20 +95,8 @@ export default async function PublicAuditPage({
   };
 
   return (
-    <div className="min-h-screen bg-canvas pb-16">
-      <nav className="border-b border-border-hairline bg-surface">
-        <div className="mx-auto flex h-14 max-w-[1120px] items-center justify-between px-4 sm:px-6">
-          <a href="/" className="text-[14px] font-semibold tracking-tight text-ink-primary">
-            SignalGuard
-          </a>
-          <a
-            href="/"
-            className="text-[13px] font-medium text-ink-secondary hover:text-ink-primary"
-          >
-            Run Another Audit →
-          </a>
-        </div>
-      </nav>
+    <div className="min-h-screen">
+      <SiteNav />
       <AuditReportView audit={payload} />
     </div>
   );

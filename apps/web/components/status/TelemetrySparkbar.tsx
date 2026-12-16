@@ -36,7 +36,7 @@ export function TelemetrySparkbar({ days }: { days: DailyUptimeBucket[] }) {
             <Tooltip.Portal>
               <Tooltip.Content
                 sideOffset={6}
-                className="z-50 rounded-[6px] border border-border-hairline bg-surface px-2.5 py-1.5 text-[11px] text-ink-primary shadow-[0_8px_24px_-6px_rgba(9,9,11,0.08)]"
+                className="z-50 rounded-[14px] border border-border-hairline bg-surface px-2.5 py-1.5 text-[11px] text-ink-primary shadow-[0_8px_24px_-6px_rgba(9,9,11,0.08)]"
               >
                 <div className="font-mono font-semibold">{d.date}</div>
                 <div className="text-ink-secondary">

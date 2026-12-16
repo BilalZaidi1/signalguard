@@ -1,8 +1,9 @@
 import { notFound } from "next/navigation";
+import { ChevronRight, Clock, Plus, ScanSearch } from "lucide-react";
 import { PLAN_LIMITS } from "@signalguard/core";
 import { deleteDomain, setJourneyActive } from "@/app/dashboard/actions";
 import { DeployTokenForm, StatusPageForm } from "@/components/dashboard/forms";
-import { Badge, Card, EmptyState, PageHeader, primaryButton, secondaryButton } from "@/components/dashboard/ui";
+import { ArrowUpRight, Badge, Card, EmptyState, Hero, Panel, ProgressBar, Sheet, primaryButton, whiteButton } from "@/components/dashboard/ui";
 import { CATEGORY_LABELS, scoreTone, timeAgo } from "@/lib/format";
 import { getWorkspaceContext } from "@/lib/workspace";
 
@@ -25,126 +26,149 @@ export default async function DomainPage({ params }: { params: Promise<{ id: str
     supabase.from("audit_runs").select("id, run_type, status, health_score, duration_ms, created_at").eq("domain_id", id).order("created_at", { ascending: false }).limit(15),
     supabase.from("incidents").select("id, severity, category, status, ai_summary, created_at").eq("domain_id", id).neq("status", "resolved").order("created_at", { ascending: false }),
   ]);
+  const score = domain.last_health_score;
 
   return (
-    <div className="max-w-5xl space-y-6">
-      <PageHeader
-        title={domain.hostname}
-        subtitle={
-          <>
-            Health <span className={`font-mono font-semibold ${scoreTone(domain.last_health_score)}`}>{domain.last_health_score ?? "—"}</span>
-            {" · "}last verified {timeAgo(domain.last_verified_at)}
-            {domain.is_paused_by_plan && " · paused by plan limit"}
-          </>
-        }
-        actions={
-          <a href={`/?url=${encodeURIComponent(`https://${domain.hostname}`)}`} className={secondaryButton}>
-            Run a 3-state audit now
+    <Sheet className="space-y-4">
+      <Hero shapesClassName="-top-10 -right-12 h-[210px] w-[270px] lg:block">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[14px] text-white/85">
+          <a href="/dashboard" className="hover:text-white">Fleet</a>
+          <ChevronRight className="h-4 w-4" />
+          <span className="truncate">{domain.hostname}</span>
+        </nav>
+        <h1 className="mt-2 truncate pr-0 text-[34px] lg:pr-56 leading-tight font-semibold tracking-[-0.02em] sm:text-[46px]">{domain.hostname}</h1>
+        <p className="mt-2 max-w-xl text-[15px] text-white/85">
+          {(journeys ?? []).length} journey{(journeys ?? []).length === 1 ? "" : "s"} replaying the funnel and checking every pixel across Pre-Consent, Reject All and Accept All.
+          {domain.is_paused_by_plan && " Paused: over the plan's domain limit."}
+        </p>
+        <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">
+          <div className="flex items-center gap-3">
+            <div className="w-40"><ProgressBar value={score ?? 0} tone="mustard" track="bg-white" /></div>
+            <span className="text-[14px] font-medium">{score == null ? "Not verified yet" : `${score}/100 health`}</span>
+          </div>
+          <span className="flex items-center gap-1.5 text-[14px] text-white/85">
+            <Clock className="h-4 w-4" /> Verified {timeAgo(domain.last_verified_at)}
+          </span>
+          <a href={`/?url=${encodeURIComponent(`https://${domain.hostname}`)}`} className={whiteButton}>
+            <ScanSearch className="h-4 w-4" /> Run 3-state audit
           </a>
-        }
-      />
-
-      {(incidents ?? []).length > 0 && (
-        <Card title="Open incidents">
-          <ul className="divide-y divide-border-hairline">
-            {(incidents ?? []).map((i) => (
-              <li key={i.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-                <Badge value={i.severity} />
-                <a href={`/dashboard/incidents/${i.id}`} className="font-medium text-ink-primary hover:underline">
-                  {CATEGORY_LABELS[i.category] ?? i.category}
-                </a>
-                <span className="min-w-0 flex-1 truncate text-[13px] text-ink-secondary">{i.ai_summary}</span>
-                {i.status === "muted" && <Badge value="muted" />}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      <Card title="Journeys">
-        <div className="mb-4 flex justify-end">
-          <a href={`/dashboard/domains/${domain.id}/journeys/new`} className={primaryButton}>New journey</a>
         </div>
-        {(journeys ?? []).length === 0 ? (
-          <EmptyState
-            title="No journeys yet"
-            body="Journeys replay your Add to Cart and Checkout flow on a schedule and check that every pixel fires with the right parameters."
-          />
-        ) : (
-          <table className="w-full text-left text-[13px]">
-            <thead className="text-[11px] font-semibold tracking-[0.06em] text-ink-tertiary uppercase">
-              <tr><th className="pb-2">Name</th><th className="pb-2">Schedule</th><th className="pb-2">Next run</th><th className="pb-2 text-right">Monitoring</th></tr>
-            </thead>
-            <tbody className="divide-y divide-border-hairline">
-              {(journeys ?? []).map((j) => (
-                <tr key={j.id}>
-                  <td className="py-2.5 font-medium">{j.name}<div className="truncate text-[12px] font-normal text-ink-tertiary">{j.start_url}</div></td>
-                  <td className="py-2.5 text-ink-secondary">{j.schedule_preset.replace("_", " ")}</td>
-                  <td className="py-2.5 text-ink-secondary">{j.is_active ? timeAgo(j.next_run_at) : "—"}</td>
-                  <td className="py-2.5 text-right">
+      </Hero>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 space-y-4">
+          {(incidents ?? []).length > 0 && (
+            <Panel title="Open incidents" count={(incidents ?? []).length}>
+              <ul className="space-y-2.5">
+                {(incidents ?? []).map((i) => (
+                  <li key={i.id}>
+                    <a href={`/dashboard/incidents/${i.id}`} className="flex items-start gap-3 rounded-[18px] bg-surface p-4 hover:bg-white/70">
+                      <Badge value={i.severity} />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[15px] font-semibold">{CATEGORY_LABELS[i.category] ?? i.category}</p>
+                        <p className="mt-0.5 line-clamp-2 text-[13px] text-ink-secondary">{i.ai_summary}</p>
+                      </div>
+                      {i.status === "muted" && <Badge value="muted" />}
+                      <ArrowUpRight className="h-4 w-4 shrink-0 text-forest" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
+
+          <Card title="Recent runs">
+            {(runs ?? []).length === 0 ? (
+              <p className="text-[14px] text-ink-secondary">No runs yet. Save a journey and its first run appears here.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[14px]">
+                  <thead className="text-[12px] font-medium text-ink-tertiary">
+                    <tr><th className="pb-2 font-medium">When</th><th className="pb-2 font-medium">Type</th><th className="pb-2 font-medium">Status</th><th className="pb-2 font-medium">Score</th><th className="pb-2 font-medium">Duration</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-hairline">
+                    {(runs ?? []).map((r) => (
+                      <tr key={r.id}>
+                        <td className="py-2.5 text-ink-secondary">{timeAgo(r.created_at)}</td>
+                        <td className="py-2.5 capitalize">{r.run_type.replace(/_/g, " ")}</td>
+                        <td className="py-2.5"><Badge value={r.status} /></td>
+                        <td className={`py-2.5 font-semibold tabular-nums ${scoreTone(r.health_score)}`}>{r.health_score ?? "—"}</td>
+                        <td className="py-2.5 text-ink-secondary tabular-nums">{r.duration_ms ? `${(r.duration_ms / 1000).toFixed(1)}s` : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card title="Deploy webhook">
+              {plan.deployWebhooks ? (
+                <DeployTokenForm domainId={domain.id} hasToken={Boolean(domain.webhook_token_hash)} appUrl={appUrl} />
+              ) : (
+                <p className="text-[14px] text-ink-secondary">Re-verify tracking after every deploy. Available on <a className="font-semibold text-forest underline" href="/dashboard/billing">Agency and Scale</a>.</p>
+              )}
+            </Card>
+            <Card title="Client status page">
+              {plan.statusPages ? (
+                <StatusPageForm
+                  domainId={domain.id}
+                  enabled={domain.public_status_enabled}
+                  slug={domain.public_status_slug}
+                  hasPasscode={Boolean(domain.status_passcode_hash)}
+                  defaultSlug={domain.hostname.replace(/^www\./, "").split(".")[0] ?? "client"}
+                />
+              ) : (
+                <p className="text-[14px] text-ink-secondary">Share a branded, read-only health page with clients. Available on <a className="font-semibold text-forest underline" href="/dashboard/billing">Agency and Scale</a>.</p>
+              )}
+            </Card>
+          </div>
+
+          <form action={deleteDomain} className="px-1">
+            <input type="hidden" name="domain_id" value={domain.id} />
+            <button className="text-[13px] font-medium text-status-critical hover:underline">Remove {domain.hostname} and its history</button>
+          </form>
+        </div>
+
+        <aside className="space-y-3 self-start rounded-[var(--radius-tile)] bg-well p-3 sm:p-4">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="text-[17px] font-semibold">Journeys</h2>
+            <a href={`/dashboard/domains/${domain.id}/journeys/new`} className={primaryButton}>
+              <Plus className="h-4 w-4" /> New journey
+            </a>
+          </div>
+          {(journeys ?? []).length === 0 ? (
+            <EmptyState title="No journeys yet" body="A journey replays Add to Cart and Checkout on a schedule and checks every pixel's parameters." />
+          ) : (
+            <ol className="space-y-2.5">
+              {(journeys ?? []).map((j, idx) => (
+                <li key={j.id} className={`rounded-[18px] p-3.5 ${j.is_active ? "bg-mustard text-ink-primary" : "border border-border-strong bg-surface/60"}`}>
+                  <div className="flex items-start gap-3">
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-[13px] font-semibold ${j.is_active ? "border-ink-primary/30" : "border-border-strong text-ink-secondary"}`}>
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[15px] font-semibold">{j.name}</p>
+                      <p className={`truncate text-[12px] ${j.is_active ? "text-ink-primary/70" : "text-ink-tertiary"}`}>{j.start_url}</p>
+                      <p className={`mt-1 text-[12px] ${j.is_active ? "text-ink-primary/80" : "text-ink-tertiary"}`}>
+                        {j.schedule_preset.replace(/_/g, " ")} · {j.is_active ? `next ${timeAgo(j.next_run_at)}` : "paused"}
+                      </p>
+                    </div>
                     <form action={setJourneyActive}>
                       <input type="hidden" name="journey_id" value={j.id} />
                       <input type="hidden" name="active" value={String(!j.is_active)} />
-                      <button className={secondaryButton}>{j.is_active ? "Pause" : "Resume"}</button>
+                      <button className="rounded-full bg-white/80 px-3 py-1 text-[12px] font-medium text-ink-primary hover:bg-white">
+                        {j.is_active ? "Pause" : "Resume"}
+                      </button>
                     </form>
-                  </td>
-                </tr>
+                  </div>
+                </li>
               ))}
-            </tbody>
-          </table>
-        )}
-      </Card>
-
-      <Card title="Recent runs">
-        {(runs ?? []).length === 0 ? (
-          <p className="text-[13px] text-ink-secondary">No runs yet.</p>
-        ) : (
-          <table className="w-full text-left text-[13px]">
-            <thead className="text-[11px] font-semibold tracking-[0.06em] text-ink-tertiary uppercase">
-              <tr><th className="pb-2">When</th><th className="pb-2">Type</th><th className="pb-2">Status</th><th className="pb-2">Score</th><th className="pb-2">Duration</th></tr>
-            </thead>
-            <tbody className="divide-y divide-border-hairline">
-              {(runs ?? []).map((r) => (
-                <tr key={r.id}>
-                  <td className="py-2 text-ink-secondary">{timeAgo(r.created_at)}</td>
-                  <td className="py-2">{r.run_type.replace(/_/g, " ")}</td>
-                  <td className="py-2"><Badge value={r.status} /></td>
-                  <td className={`py-2 font-mono ${scoreTone(r.health_score)}`}>{r.health_score ?? "—"}</td>
-                  <td className="py-2 text-ink-secondary">{r.duration_ms ? `${(r.duration_ms / 1000).toFixed(1)}s` : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Card>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Deploy webhook">
-          {plan.deployWebhooks ? (
-            <DeployTokenForm domainId={domain.id} hasToken={Boolean(domain.webhook_token_hash)} appUrl={appUrl} />
-          ) : (
-            <p className="text-[13px] text-ink-secondary">Re-verify tracking after every deploy. Available on <a className="font-medium underline" href="/dashboard/billing">Agency and Scale</a>.</p>
+            </ol>
           )}
-        </Card>
-        <Card title="Client status page">
-          {plan.statusPages ? (
-            <StatusPageForm
-              domainId={domain.id}
-              enabled={domain.public_status_enabled}
-              slug={domain.public_status_slug}
-              hasPasscode={Boolean(domain.status_passcode_hash)}
-              defaultSlug={domain.hostname.replace(/^www\./, "").split(".")[0] ?? "client"}
-            />
-          ) : (
-            <p className="text-[13px] text-ink-secondary">Share a branded, read-only health page with clients. Available on <a className="font-medium underline" href="/dashboard/billing">Agency and Scale</a>.</p>
-          )}
-        </Card>
+        </aside>
       </div>
-
-      <form action={deleteDomain} className="pt-2">
-        <input type="hidden" name="domain_id" value={domain.id} />
-        <button className="text-[13px] font-medium text-status-critical hover:underline">Remove {domain.hostname} and its history</button>
-      </form>
-    </div>
+    </Sheet>
   );
 }

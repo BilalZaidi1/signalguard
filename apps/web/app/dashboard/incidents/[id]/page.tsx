@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { diffLines } from "@signalguard/core";
 import { updateIncidentStatus } from "@/app/dashboard/actions";
 import { CopyButton } from "@/components/dashboard/forms";
-import { Badge, Card, PageHeader, secondaryButton } from "@/components/dashboard/ui";
+import { Badge, Card, PageHeader, secondaryButton, Sheet } from "@/components/dashboard/ui";
 import { CATEGORY_LABELS, timeAgo } from "@/lib/format";
 import { getWorkspaceContext } from "@/lib/workspace";
 
@@ -30,7 +30,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
   const steps = (incident.ai_remediation_steps ?? []) as string[];
 
   return (
-    <div className="max-w-5xl space-y-6">
+    <div>
       <PageHeader
         title={CATEGORY_LABELS[incident.category] ?? incident.category}
         subtitle={<>{incident.domains?.hostname} · {incident.journeys?.name} · opened {timeAgo(incident.created_at)}</>}
@@ -50,6 +50,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
         }
       />
 
+      <Sheet className="space-y-3">
       <Card title="What happened">
         <p className="text-[14px] leading-relaxed text-ink-primary">{incident.ai_summary}</p>
         <p className="mt-3 text-[13px] leading-relaxed text-ink-secondary"><span className="font-semibold text-ink-primary">Root cause: </span>{incident.ai_root_cause}</p>
@@ -63,7 +64,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
           </ol>
         )}
         {incident.ai_code_snippet && (
-          <pre className="mb-4 overflow-x-auto rounded-[6px] bg-subtle p-3 font-mono text-[12px]">{incident.ai_code_snippet}</pre>
+          <pre className="mb-4 overflow-x-auto rounded-[14px] bg-subtle p-3 font-mono text-[12px]">{incident.ai_code_snippet}</pre>
         )}
         <CopyButton value={incident.ai_fix_markdown} label="Copy developer ticket (Markdown)" />
       </Card>
@@ -72,7 +73,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
         {diff.length === 0 ? (
           <p className="text-[13px] text-ink-secondary">No baseline run is stored for comparison yet.</p>
         ) : (
-          <pre className="max-h-[520px] overflow-auto rounded-[6px] border border-border-hairline font-mono text-[12px] leading-5">
+          <pre className="max-h-[520px] overflow-auto rounded-[14px] border border-border-hairline font-mono text-[12px] leading-5">
             {diff.map((l, i) => (
               <div
                 key={i}
@@ -85,6 +86,7 @@ export default async function IncidentPage({ params }: { params: Promise<{ id: s
           </pre>
         )}
       </Card>
+      </Sheet>
     </div>
   );
 }

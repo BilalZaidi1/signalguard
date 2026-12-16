@@ -80,7 +80,7 @@ export function StatusPill({
   const { bg, text, border, Icon } = STYLES[variant];
   return (
     <span
-      className={`inline-flex h-6 items-center gap-1.5 rounded-[6px] border px-2 text-[11px] font-semibold tracking-[0.06em] uppercase ${bg} ${text} ${border}`}
+      className={`inline-flex h-6 items-center gap-1.5 rounded-[14px] border px-2 text-[11px] font-semibold tracking-[0.06em] uppercase ${bg} ${text} ${border}`}
     >
       <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span>{label ?? variant}</span>

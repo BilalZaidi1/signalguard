@@ -127,7 +127,7 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
     <div className="w-full max-w-3xl">
       <form onSubmit={handleSubmit} className="w-full">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-          <div className="flex flex-1 items-center rounded-[6px] border border-border-strong bg-surface px-3.5 transition-shadow focus-within:ring-2 focus-within:ring-ink-primary">
+          <div className="flex flex-1 items-center rounded-full bg-surface pr-1.5 pl-5 shadow-[0_1px_2px_rgb(0_0_0/0.06)] transition-shadow focus-within:ring-4 focus-within:ring-white/40">
             <span className="select-none font-mono text-[13px] text-ink-tertiary">https://</span>
             <input
               type="text"
@@ -138,16 +138,16 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
               aria-label="Website URL to audit"
               className="h-[54px] w-full bg-transparent pl-1 font-mono text-[14px] text-ink-primary placeholder:text-ink-tertiary focus:outline-none disabled:opacity-60"
             />
-            <div className="ml-2 flex shrink-0 items-center rounded-[6px] border border-border-hairline bg-subtle p-0.5 text-[11px] font-semibold">
+            <div className="ml-2 flex shrink-0 items-center rounded-full bg-subtle p-1 text-[12px] font-semibold">
               {(["eu", "us"] as const).map((r) => (
                 <button
                   key={r}
                   type="button"
                   disabled={running}
                   onClick={() => setRegion(r)}
-                  className={`rounded-[4px] px-2 py-1 uppercase transition-colors ${
+                  className={`rounded-full px-2.5 py-1 uppercase transition-colors ${
                     region === r
-                      ? "bg-surface text-ink-primary shadow-xs"
+                      ? "bg-forest text-white"
                       : "text-ink-tertiary hover:text-ink-primary"
                   }`}
                 >
@@ -160,7 +160,7 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
           <button
             type="submit"
             disabled={running || !url.trim()}
-            className="inline-flex h-[56px] shrink-0 items-center justify-center gap-2 rounded-[6px] bg-ink-primary px-6 text-[14px] font-medium text-white transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ink-primary focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-[56px] shrink-0 items-center justify-center gap-2 rounded-full bg-ink-primary px-7 text-[15px] font-medium text-white transition-opacity hover:opacity-90 focus-visible:ring-4 focus-visible:ring-white/40 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
           >
             {running ? (
               <>
@@ -181,7 +181,7 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
         {errorMsg && (
           <div
             role="alert"
-            className="mt-3 flex items-center gap-2 rounded-[6px] border border-red-200 bg-status-critical-bg px-3.5 py-2.5 text-[13px] text-status-critical"
+            className="mt-3 flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-[14px] font-medium text-status-critical"
           >
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{errorMsg}</span>
@@ -194,11 +194,11 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
         <div
           aria-live="polite"
           aria-atomic="false"
-          className="mt-6 rounded-[10px] border border-border-hairline bg-surface p-5"
+          className="mt-4 rounded-[22px] bg-surface p-5 text-ink-primary"
         >
           <div className="mb-3 flex items-center justify-between border-b border-border-hairline pb-3">
-            <span className="text-[11px] font-semibold tracking-[0.06em] text-ink-tertiary uppercase">
-              Live Telemetry Stream · {region.toUpperCase()} Exit Node
+            <span className="text-[14px] font-semibold text-ink-primary">
+              Live audit · {region.toUpperCase()} browser
             </span>
             <span className="font-mono text-[12px] text-ink-secondary">20s target</span>
           </div>
@@ -217,16 +217,16 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
                     <span
                       className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
                         p.done
-                          ? "border-emerald-200 bg-status-healthy-bg text-status-healthy"
+                          ? "border-transparent bg-forest text-white"
                           : isActive
-                            ? "border-blue-300 bg-blue-50 text-status-info"
+                            ? "border-transparent bg-mustard text-ink-primary"
                             : "border-border-hairline bg-subtle text-ink-tertiary"
                       }`}
                     >
                       {p.done ? (
                         <Check className="h-3 w-3" />
                       ) : isActive ? (
-                        <span className="h-2 w-2 animate-pulse rounded-full bg-status-info" />
+                        <span className="h-2 w-2 animate-pulse rounded-full bg-ink-primary" />
                       ) : (
                         <span className="font-mono text-[10px]">{p.step}</span>
                       )}
@@ -235,7 +235,7 @@ export function HomepageScanner({ initialUrl = "" }: { initialUrl?: string }) {
                       {p.label}
                     </span>
                     {p.meta && (
-                      <span className="rounded-[6px] border border-border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
+                      <span className="rounded-[14px] border border-border-hairline bg-subtle px-2 py-0.5 font-mono text-[11px] text-ink-secondary">
                         {p.meta}
                       </span>
                     )}

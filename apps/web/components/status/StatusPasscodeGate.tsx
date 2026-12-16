@@ -59,14 +59,14 @@ export function StatusPasscodeGate({
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-canvas px-4">
-      <div className="w-full max-w-md rounded-[10px] border border-border-hairline bg-surface p-8 text-center">
+      <div className="w-full max-w-md rounded-[22px] border border-border-hairline bg-surface p-8 text-center">
         {brandLogoUrl ? (
           <img src={brandLogoUrl} alt={agencyName} className="mx-auto mb-5 max-h-10 object-contain" />
         ) : (
           <div className="mb-4 text-[15px] font-semibold text-ink-primary">{agencyName}</div>
         )}
 
-        <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-[8px] border border-border-hairline bg-subtle text-ink-secondary">
+        <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-[18px] border border-border-hairline bg-subtle text-ink-secondary">
           <Lock className="h-4 w-4" />
         </div>
         <h1 className="text-[18px] font-semibold text-ink-primary">Protected Client Status Page</h1>
@@ -93,7 +93,7 @@ export function StatusPasscodeGate({
                   refs.current[idx - 1]?.focus();
                 }
               }}
-              className="h-12 w-11 rounded-[6px] border border-border-strong bg-canvas text-center font-mono text-[18px] font-semibold text-ink-primary uppercase focus:border-ink-primary focus:ring-2 focus:ring-ink-primary focus:outline-none"
+              className="h-12 w-11 rounded-[14px] border border-border-strong bg-canvas text-center font-mono text-[18px] font-semibold text-ink-primary uppercase focus:border-ink-primary focus:ring-2 focus:ring-ink-primary focus:outline-none"
             />
           ))}
         </div>

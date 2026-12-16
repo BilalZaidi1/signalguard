@@ -110,7 +110,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       {/* Left: plain-English definition */}
-      <section className="space-y-5 rounded-[8px] border border-border-hairline bg-surface p-5">
+      <section className="space-y-5 rounded-[18px] border border-border-hairline bg-surface p-5">
         <div>
           <label className="mb-1.5 block text-[13px] font-medium" htmlFor="j-name">Journey name</label>
           <input id="j-name" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />
@@ -126,7 +126,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
             <span className="text-[13px] font-medium">Steps, in plain English</span>
             <div className="flex gap-1">
               {Object.keys(TEMPLATES).map((t) => (
-                <button key={t} type="button" onClick={() => { setSteps(TEMPLATES[t]!); invalidate(); }} className="rounded-[6px] px-2 py-1 text-[12px] text-ink-secondary hover:bg-subtle">
+                <button key={t} type="button" onClick={() => { setSteps(TEMPLATES[t]!); invalidate(); }} className="rounded-[14px] px-2 py-1 text-[12px] text-ink-secondary hover:bg-subtle">
                   {t}
                 </button>
               ))}
@@ -177,7 +177,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
       {/* Right: calibration canvas */}
       <section className="space-y-4">
         {!result && !running && (
-          <div className="rounded-[8px] border border-dashed border-border-strong bg-surface px-6 py-16 text-center">
+          <div className="rounded-[18px] border border-dashed border-border-strong bg-surface px-6 py-16 text-center">
             <p className="text-[15px] font-semibold">Calibration canvas</p>
             <p className="mx-auto mt-2 max-w-md text-[13px] text-ink-secondary">
               We open {hostname} in a clean browser, turn each step into a precise click, and record every pixel and analytics hit. You then choose which of them must keep firing.
@@ -185,7 +185,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
           </div>
         )}
         {running && (
-          <div className="rounded-[8px] border border-border-hairline bg-surface px-6 py-16 text-center text-[13px] text-ink-secondary">
+          <div className="rounded-[18px] border border-border-hairline bg-surface px-6 py-16 text-center text-[13px] text-ink-secondary">
             Launching browser · compiling steps · recording tracking hits…
           </div>
         )}
@@ -193,7 +193,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
         {result && (
           <>
             {result.status !== "ok" && result.failed_step && (
-              <div role="alert" className="rounded-[8px] border border-red-200 bg-status-critical-bg px-5 py-4 text-[13px] text-status-critical">
+              <div role="alert" className="rounded-[18px] border border-red-200 bg-status-critical-bg px-5 py-4 text-[13px] text-status-critical">
                 <p className="font-semibold">
                   {result.status === "waf_blocked" ? "Blocked by a bot challenge" : `Step ${result.failed_step.order} failed: “${result.failed_step.instruction}”`}
                 </p>
@@ -201,7 +201,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
               </div>
             )}
 
-            <div className="rounded-[8px] border border-border-hairline bg-surface">
+            <div className="rounded-[18px] border border-border-hairline bg-surface">
               <h2 className="border-b border-border-hairline px-5 py-3 text-[13px] font-semibold">
                 Steps and tracking captured <span className="font-normal text-ink-tertiary">· {(result.duration_ms / 1000).toFixed(1)}s</span>
               </h2>
@@ -229,7 +229,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
                           </span>
                         ) : (
                           events.map((e, i) => (
-                            <span key={i} className={`rounded-[6px] border px-2 py-0.5 font-mono text-[11px] ${order === 0 ? "border-red-200 bg-status-critical-bg text-status-critical" : "border-border-hairline bg-subtle text-ink-primary"}`}>
+                            <span key={i} className={`rounded-[14px] border px-2 py-0.5 font-mono text-[11px] ${order === 0 ? "border-red-200 bg-status-critical-bg text-status-critical" : "border-border-hairline bg-subtle text-ink-primary"}`}>
                               {VENDOR_LABEL[e.vendor] ?? e.vendor} · {e.event_name}
                               {e.value != null ? ` · ${e.value}` : ""}{e.currency ? ` ${e.currency}` : ""}{e.event_id ? " · eid" : ""}
                             </span>
@@ -243,7 +243,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
             </div>
 
             {result.status === "ok" && (
-              <div className="rounded-[8px] border border-border-hairline bg-surface">
+              <div className="rounded-[18px] border border-border-hairline bg-surface">
                 <h2 className="border-b border-border-hairline px-5 py-3 text-[13px] font-semibold">Checks to run on every scheduled run</h2>
                 <ul className="divide-y divide-border-hairline">
                   {result.suggested_assertions.map((a, i) => (

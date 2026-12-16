@@ -70,7 +70,7 @@ export function AddDomainForm({ disabled }: { disabled?: boolean }) {
         disabled={disabled}
         placeholder="shop.client.com"
         aria-label="Domain to monitor"
-        className={`${inputClass} max-w-xs`}
+        className={`${inputClass} min-w-[200px] flex-1`}
       />
       <button disabled={pending || disabled} className={primaryButton}>
         {pending ? "Adding…" : "Add domain"}
@@ -161,7 +161,7 @@ export function DeployTokenForm({ domainId, hasToken, appUrl }: { domainId: stri
         Call this from your CI after each deploy to re-verify tracking immediately.
         {hasToken && !state.secret && " A token exists. Generating a new one revokes it."}
       </p>
-      <pre className="overflow-x-auto rounded-[6px] bg-subtle p-3 font-mono text-[12px] text-ink-primary">
+      <pre className="overflow-x-auto rounded-[14px] bg-subtle p-3 font-mono text-[12px] text-ink-primary">
 {`curl -X POST ${endpoint} \\
   -H "Authorization: Bearer ${state.secret ?? "sg_wh_…"}"`}
       </pre>

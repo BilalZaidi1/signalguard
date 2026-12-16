@@ -1,32 +1,51 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: var(--font-urbanist), -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 
-  --color-canvas: #fafafa;
+  /* Canvas & surfaces: warm off-white page, white app frame, soft grey content well */
+  --color-canvas: #f3f2ee;
+  --color-frame: #ffffff;
+  --color-well: #ececea;
   --color-surface: #ffffff;
-  --color-subtle: #f4f4f5;
-  --color-border-hairline: #e4e4e7;
-  --color-border-strong: #d4d4d8;
-  --color-ink-primary: #09090b;
-  --color-ink-secondary: #52525b;
-  --color-ink-tertiary: #71717a;
+  --color-subtle: #f4f4f1;
+  --color-border-hairline: #e6e5e0;
+  --color-border-strong: #d6d5cf;
 
-  --color-status-critical: #dc2626;
-  --color-status-critical-bg: #fef2f2;
-  --color-status-warning: #d97706;
-  --color-status-warning-bg: #fffbeb;
-  --color-status-healthy: #059669;
-  --color-status-healthy-bg: #ecfdf5;
-  --color-status-info: #2563eb;
+  --color-ink-primary: #171717;
+  --color-ink-secondary: #5f5f5b;
+  --color-ink-tertiary: #8d8c86;
+
+  /* Brand: forest green + sage, with the three bold tile colours */
+  --color-forest: #3d6b51;
+  --color-forest-deep: #2f5640;
+  --color-sage: #a9c39d;
+  --color-sage-soft: #dde8d6;
+  --color-mustard: #ddb40c;
+  --color-sky: #4f86c6;
+  --color-violet: #9a3fcf;
+  --color-coral: #e5484d;
+
+  --color-status-critical: #d93a3f;
+  --color-status-critical-bg: #fdeceb;
+  --color-status-warning: #b88a00;
+  --color-status-warning-bg: #fbf3d5;
+  --color-status-healthy: #3d6b51;
+  --color-status-healthy-bg: #e3eddc;
+  --color-status-info: #4f86c6;
+
+  --radius-tile: 22px;
+  --radius-panel: 28px;
 }
 
 @layer base {
   body {
     background-color: var(--color-canvas);
+    background-image: radial-gradient(circle at 1px 1px, rgb(23 23 23 / 0.07) 1px, transparent 0);
+    background-size: 22px 22px;
     color: var(--color-ink-primary);
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    font-weight: 500;
     -webkit-font-smoothing: antialiased;
   }
 

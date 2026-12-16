@@ -1,7 +1,9 @@
 import { PLAN_LIMITS, type PlanTier } from "@signalguard/core";
 import { PaddleCheckoutButton } from "@/components/dashboard/PaddleCheckout";
-import { PageHeader } from "@/components/dashboard/ui";
+import { PageHeader, Sheet } from "@/components/dashboard/ui";
 import { getWorkspaceContext } from "@/lib/workspace";
+
+const TILE: Record<Exclude<PlanTier, "free">, string> = { site: "bg-mustard", agency: "bg-sky", scale: "bg-violet" };
 
 const PAID: { tier: Exclude<PlanTier, "free">; priceEnv: string | undefined; blurb: string }[] = [
   { tier: "site", priceEnv: process.env.NEXT_PUBLIC_PADDLE_PRICE_SITE, blurb: "One store, daily checkout monitoring." },
@@ -15,35 +17,41 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const current = PLAN_LIMITS[workspace.plan_tier];
 
   return (
-    <div className="max-w-5xl">
+    <div>
       <PageHeader title="Billing" subtitle={<>Current plan: <span className="font-semibold text-ink-primary">{current.label}</span> · status {workspace.billing_status.replace("_", " ")}</>} />
       {upgraded && (
-        <p className="mb-6 rounded-[6px] border border-emerald-200 bg-status-healthy-bg px-4 py-3 text-[13px] text-status-healthy">
+        <p className="mb-6 rounded-[18px] bg-status-healthy-bg px-4 py-3 text-[13px] text-status-healthy">
           Payment received. Your plan updates as soon as Paddle confirms it, usually within a minute.
         </p>
       )}
       {workspace.billing_status === "past_due" && (
-        <p className="mb-6 rounded-[6px] border border-red-200 bg-status-critical-bg px-4 py-3 text-[13px] text-status-critical">
+        <p className="mb-6 rounded-[18px] bg-status-critical-bg px-4 py-3 text-[13px] text-status-critical">
           Your last payment failed. Monitoring pauses 72 hours after the failure unless the card is updated in Paddle.
         </p>
       )}
-      <div className="grid gap-4 md:grid-cols-3">
+      <Sheet>
+      <div className="grid gap-3 md:grid-cols-3">
         {PAID.map(({ tier, priceEnv, blurb }) => {
           const p = PLAN_LIMITS[tier];
           const isCurrent = workspace.plan_tier === tier;
           return (
-            <div key={tier} className={`flex flex-col rounded-[8px] border bg-surface p-5 ${isCurrent ? "border-ink-primary" : "border-border-hairline"}`}>
-              <p className="text-[13px] font-semibold text-ink-primary">{p.label}</p>
-              <p className="mt-2 text-[28px] font-semibold tracking-tight">${p.priceUsdMonthly}<span className="text-[13px] font-normal text-ink-tertiary">/month</span></p>
-              <p className="mt-1 text-[13px] text-ink-secondary">{blurb}</p>
-              <ul className="mt-4 mb-6 space-y-1.5 text-[13px] text-ink-secondary">
+            <div key={tier} className={`flex flex-col rounded-[var(--radius-tile)] bg-surface p-2 ${isCurrent ? "ring-2 ring-forest" : ""}`}>
+              <div className={`rounded-[18px] p-5 text-white ${TILE[tier]}`}>
+                <p className="flex items-center justify-between text-[16px] font-semibold">
+                  {p.label}
+                  {isCurrent && <span className="rounded-full bg-white px-2.5 py-0.5 text-[12px] text-ink-primary">Current</span>}
+                </p>
+                <p className="mt-5 text-[36px] leading-none font-semibold tracking-tight">${p.priceUsdMonthly}<span className="text-[14px] font-normal text-white/80">/month</span></p>
+                <p className="mt-2 text-[13px] text-white/85">{blurb}</p>
+              </div>
+              <ul className="mt-4 mb-6 space-y-2 px-3 text-[14px] text-ink-secondary">
                 <li>{p.domains} monitored domain{p.domains === 1 ? "" : "s"}</li>
                 <li>{p.activeJourneys} active journeys</li>
                 <li>Slack + email alerts, Monday digest</li>
-                <li>{p.statusPages ? "Client status pages" : "—"}</li>
-                <li>{p.deployWebhooks ? "Deploy webhooks" : "—"}</li>
+                {p.statusPages && <li>Branded client status pages</li>}
+                {p.deployWebhooks && <li>Re-verify on every deploy</li>}
               </ul>
-              <div className="mt-auto">
+              <div className="mt-auto px-3 pb-3">
                 {isCurrent ? (
                   <p className="text-center text-[13px] font-medium text-ink-tertiary">Current plan</p>
                 ) : isOwner ? (
@@ -56,7 +64,8 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           );
         })}
       </div>
-      <p className="mt-6 text-[12px] text-ink-tertiary">Payments are handled by Paddle, our merchant of record. Taxes are calculated at checkout.</p>
+      </Sheet>
+      <p className="mt-4 px-1 text-[13px] text-ink-tertiary">Payments are handled by Paddle, our merchant of record. Taxes are calculated at checkout.</p>
     </div>
   );
 }
