@@ -38,6 +38,11 @@ export default function PrivacyPage() {
             IP address itself.
           </li>
           <li>
+            <strong>Product usage events:</strong> a short list of milestones, such as a free audit finishing, a workspace being created, a domain being
+            added, a journey being saved or a subscription starting, so we can see where people get stuck. They're recorded on our own server against the
+            workspace, not against you, and hold no page contents, URLs or personal details. We keep them for 13 months.
+          </li>
+          <li>
             <strong>Billing:</strong> Paddle processes your payment details. We only receive your Paddle customer and subscription IDs, plan and payment
             status.
           </li>
@@ -48,7 +53,7 @@ export default function PrivacyPage() {
         <h2>Cookies</h2>
         <p>
           SignalGuard sets only the cookies it needs to work: your sign-in session and the workspace you last opened. We don't use analytics or advertising
-          cookies, and we don't embed third-party trackers on this site.
+          cookies, and we don't embed third-party trackers on this site. The usage events above are recorded without cookies.
         </p>
       </section>
 
@@ -59,7 +64,7 @@ export default function PrivacyPage() {
           <li><strong>Vercel</strong>: hosting of the website and app.</li>
           <li><strong>Cloudflare</strong>: the automated browsers, job queues and storage of raw run results.</li>
           <li><strong>Paddle</strong>: checkout, invoicing and tax, as Merchant of Record.</li>
-          <li><strong>Resend</strong>: delivery of alert and digest emails.</li>
+          <li><strong>Resend</strong>: delivery of sign-in, invitation, alert and digest emails.</li>
           <li>
             <strong>AI model provider</strong>: when a journey's page changes or an incident needs a fix ticket, page structure and failing-check details are
             sent to the language model we use. Your account details are never included.
@@ -72,8 +77,9 @@ export default function PrivacyPage() {
       <section>
         <h2>How long we keep it</h2>
         <ul>
-          <li>Free audit reports: 7 days.</li>
+          <li>Free audit reports: 7 days, unless you save one to your workspace.</li>
           <li>Run history: 90 days on the Site plan and 180 days on Agency and Scale.</li>
+          <li>Product usage events: 13 months.</li>
           <li>Account and workspace data: until you delete it or ask us to close your account.</li>
           <li>Billing records: as long as tax law requires (held by Paddle).</li>
         </ul>

@@ -17,9 +17,10 @@ import {
   urlBelongsToDomain,
 } from "@signalguard/core";
 import { dispatchSlackWebhook } from "@/lib/alerts";
+import { track } from "@/lib/analytics";
 import { BRAND_LOGO_BUCKET, BRAND_LOGO_MAX_BYTES, brandLogoPath, sniffLogoType } from "@/lib/brand-logo";
 import { decryptSecret, encryptSecret, generateDeployWebhookToken, hashStatusPasscode } from "@/lib/crypto";
-import { emailShell, isEmailConfigured, sendEmail } from "@/lib/email";
+import { emailText, escapeHtml, isEmailConfigured, renderEmail, sendEmail } from "@/lib/email";
 import { changeSubscriptionPrice, checkoutPriceIds, createPaddlePortalUrl, tierForPriceId } from "@/lib/paddle";
 import { INTERVAL_LABELS, type BillingInterval } from "@/lib/plan-features";
 import { enforcePublicIpRateLimit } from "@/lib/security";
@@ -75,6 +76,7 @@ export async function createWorkspace(_: ActionState, formData: FormData): Promi
     .select("id")
     .single();
   if (error || !data) return { ok: false, message: "Could not create the workspace." };
+  await track("workspace_created", { workspaceId: data.id });
 
   (await cookies()).set(WORKSPACE_COOKIE, data.id, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 31536000 });
   redirect("/dashboard");
@@ -96,6 +98,7 @@ export async function addDomain(_: ActionState, formData: FormData): Promise<Act
   if (!hostname) return { ok: false, message: "Enter a valid public domain, like shop.example.com." };
   const { error } = await ctx.supabase.from("domains").insert({ workspace_id: ctx.workspace.id, hostname });
   if (error) return { ok: false, message: friendlyDbError(error.message) };
+  await track("domain_added", { workspaceId: ctx.workspace.id, properties: { plan: ctx.workspace.plan_tier } });
   (await cookies()).delete("sg_add_domain");
   revalidatePath("/dashboard");
   return { ok: true, message: `${hostname} added. Open it to build its checkout journey.` };
@@ -261,6 +264,10 @@ export async function saveJourney(draftJson: string): Promise<ActionState> {
     is_active: true,
   });
   if (error) return { ok: false, message: friendlyDbError(error.message) };
+  await track("journey_baseline_locked", {
+    workspaceId: ctx.workspace.id,
+    properties: { steps: d.steps.length, checks: d.assertions.length, schedule: d.schedule_preset },
+  });
   revalidatePath(`/dashboard/domains/${domain.id}`);
   return { ok: true, message: "Journey saved. It runs on its next scheduled slot." };
 }
@@ -441,18 +448,17 @@ export async function sendTestAlert(_: ActionState, formData: FormData): Promise
   if (channel === "email") {
     if (!isEmailConfigured()) return { ok: false, message: "Email delivery isn't set up on this deployment yet." };
     if (!ctx.user.email) return { ok: false, message: "Your account has no email address." };
-    const res = await sendEmail({
-      to: [ctx.user.email],
-      subject: "[SignalGuard] Test alert",
-      html: emailShell({
-        eyebrow: "Test alert",
-        eyebrowColor: "#b58f00",
-        title: "Alerts reach this inbox",
-        body: `<p style="font-size:15px;line-height:1.55;margin:0;">${alert.executiveImpact}</p>`,
-        ctaLabel: "Open SignalGuard",
-        ctaUrl: `${appBase}/dashboard`,
-      }),
+    const email = renderEmail({
+      preheader: "If you can read this, SignalGuard alerts reach this inbox.",
+      eyebrow: "Test alert",
+      eyebrowColor: "#b88a00",
+      title: "Alerts reach this inbox",
+      body: emailText.p(escapeHtml(alert.executiveImpact)),
+      ctaLabel: "Open SignalGuard",
+      ctaUrl: `${appBase}/dashboard`,
+      footer: `Sent because someone in ${ctx.workspace.name} pressed Send test alert in Settings.`,
     });
+    const res = await sendEmail({ to: [ctx.user.email], subject: "[SignalGuard] Test alert", html: email.html, text: email.text });
     return res.ok ? { ok: true, message: `Test email sent to ${ctx.user.email}.` } : { ok: false, message: res.error ?? "The email couldn't be sent." };
   }
   return { ok: false, message: "Unknown channel." };

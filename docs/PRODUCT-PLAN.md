@@ -49,11 +49,13 @@ Priority: **P0** blocks taking money from real customers, **P1** hurts activatio
 | Security | Supabase advisor: role helpers callable by any user, `pg_net` in `public`, tables with no policies | Smaller attack surface; a clean advisor report | P2 | 1.3 ✅ |
 | UI | Dashboard drawn as a framed demo with margins around it | Wastes screen space and reads as a mockup | P2 | 1.3 ✅ |
 | Billing | 7-day trial on Site and Agency | Lets buyers see a live journey before paying | P2 | Decision |
-| Growth | Product analytics (PRD §11 funnel) | Can't improve what isn't measured | P2 | 1.3 |
-| Growth | Help center: allowlisting, findings, Consent Mode codes | Fewer support emails, SEO | P2 | 1.3 |
-| Growth | "Claim this report" into a workspace | PRD FR-6.1 permanent links | P2 | 1.3 |
-| Reports | Region label on scores for non-EU stores | Avoids alarming non-EU merchants | P2 | 1.3 |
-| Ops | CMP canary from an EU egress | 10 of 12 banner vendors unchecked | P2 | 1.3 |
+| Growth | Product analytics (PRD §11 funnel) | Can't improve what isn't measured | P2 | 1.3 ✅ |
+| Growth | Help center: allowlisting, findings, Consent Mode codes | Fewer support emails, SEO | P2 | 1.3 ✅ |
+| Growth | "Claim this report" into a workspace | PRD FR-6.1 permanent links | P2 | 1.3 ✅ |
+| Reports | Region label on scores for non-EU stores | Avoids alarming non-EU merchants | P2 | 1.3 ✅ |
+| Ops | CMP canary from an EU egress | 10 of 12 banner vendors unchecked | P2 | 1.4 (needs Workers Paid) |
+| Reports | "Browser region" (EU/UK/US) was a label only; browsers run wherever Cloudflare places them | Banners shown only to EU visitors can be missed; the UI implied a location it didn't have | P1 | 1.3 ✅ setting removed; region-pinned browsing is a decision |
+| Email | Auth emails (sign-in, sign-up, email change) went through Supabase's own mailer | A few emails an hour, only to the team; unbranded | P0 | 1.3 ✅ code; live once a domain is verified |
 
 ## Release 1.1: launch-ready (shipped)
 
@@ -76,7 +78,7 @@ Success measures: alert delivered within 3 minutes of a confirmed failure; signu
 4. **30-day trend.** One bar per UTC day on each domain, journey and client status page, coloured by the day's worst confirmed result, with a legend, tooltips, keyboard focus and a daily breakdown table.
 5. **Annual billing.** Monthly/Annual switch on the homepage pricing and the billing page ($390, $990, $1,990 a year). Subscribers switch plan or period in place through Paddle with proration, with warnings before a downgrade pauses domains or turns off status pages; they never get a second checkout. The webhook stores the billing period, keeps the past-due clock running during dunning, and refuses unknown prices with a 503 so Paddle retries instead of downgrading anyone.
 
-## Release 1.3: growth (in progress)
+## Release 1.3: growth (shipped 17 December 2026)
 
 Shipped:
 
@@ -85,13 +87,18 @@ Shipped:
 3. **Advisor fixes.** `pg_net` moved to `extensions`; invites, rate limits and Paddle events have explicit server-only policies; `TRUNCATE` revoked from browser roles.
 4. **Full-screen dashboard.** The sidebar runs the full height of the window and the content fills the rest, with no frame or outer margins.
 
-Still to do:
+5. **Branded sign-in emails through Resend.** A Supabase Send Email hook (`/api/v1/auth/send-email`, Standard Webhooks signature) renders SignalGuard-branded sign-in, sign-up, invite, recovery, email-change and reauthentication emails and sends them through Resend, with an idempotency key per hook call. Links go to `/auth/confirm`, which asks for a click before using the token, so email scanners can't spend it. Emails also carry the 6-digit code, and the login page accepts it. **Turned off until** a sending domain is verified in Resend and the hook is enabled in Supabase (README, "Sign-in emails").
+6. **Google sign-in.** The login page shows the Google button only when the Google provider is on in Supabase, so it never leads to an error. Turning it on needs a Google OAuth client (README, step 1).
+7. **Product analytics.** Six server-side events in `public.product_events` (`public_audit_completed`, `report_claimed`, `workspace_created`, `domain_added`, `journey_baseline_locked`, `paddle_checkout_completed`), linked to workspaces, never to people, no cookies, kept 400 days. `private.product_funnel_weekly` gives the weekly funnel for the future back office.
+8. **Help center and changelog.** Ten articles at `/help`, each checked against the code it describes, and `/changelog`. Linked from the header, footer, sitemap and the dashboard sidebar (opens in a new tab).
+9. **Save a free report to a workspace.** Signed-in users open a free report and save it; it then follows the plan's retention instead of expiring after 7 days, and is matched to a monitored domain when the host matches.
+10. **Region-aware labels.** Stores whose domain or prices point outside the EU get "Leaks for EU visitors" instead of "Critical risk", with the reason shown. Findings and scores are unchanged.
+11. **Accuracy fixes found while writing the help center.** The journey "Browser region" setting never changed where the browser runs, so it is removed from the builder, journey settings and run pages; the progress line, the report, the homepage and the tool FAQ no longer claim a location. The Consent Mode decoder now reads the gcd letter `m`. The client status page credit linked to `signalguard.dev`, a domain SignalGuard doesn't own; it now links to the app.
 
-- Branded email through Resend (alerts, digests, invites, and Supabase sign-in emails), and Google sign-in.
-- Product analytics on the PRD funnel (`public_audit_completed` → `workspace_created` → `journey_baseline_locked` → `paddle_checkout_completed`), server-side and cookieless so SignalGuard's own site needs no consent banner.
-- Help center and changelog.
-- Claim a free report into a workspace; region-aware score labels.
-- EU-egress CMP canary.
+Moved to 1.4:
+
+- **EU-egress CMP canary.** It needs browser minutes the free Cloudflare plan doesn't have. After the Workers Paid upgrade, run it as a weekly Worker cron instead of from GitHub's US runners.
+- **Region-pinned browsing.** Cloudflare's browsers can't be pinned to a country. Seeing EU-only banners reliably needs an EU proxy for the browser (a paid service), which is a founder decision.
 
 Not in this release: the back office (admin console). It will be planned separately.
 
@@ -100,12 +107,14 @@ Not in this release: the back office (admin console). It will be planned separat
 | Decision | Recommendation | Why |
 | --- | --- | --- |
 | Own domain for SignalGuard | Buy one (e.g. `signalguard.dev` if free, else a close variant) | Needed for Paddle live approval, a verified Resend sender, Supabase auth email, and brand |
-| Email delivery | Verify the new domain in Resend, set `RESEND_API_KEY` and `EMAIL_FROM` in Vercel | Without it, alerts and digests only reach Slack |
-| Supabase auth email | Point Supabase Auth SMTP at Resend once the domain is verified | Supabase's built-in mailer only sends to your own team and a few emails an hour, so real customers can't get sign-in links |
+| Email delivery | Verify the new domain in Resend, set `RESEND_API_KEY` and `EMAIL_FROM` in Vercel | Without it, alerts, digests and invites only reach Slack or a copied link |
+| Supabase auth email | Enable the Send Email hook (not SMTP) once Resend works, and set `SEND_EMAIL_HOOK_SECRET` | Branded emails with codes; Supabase's built-in mailer only sends to your own team and a few emails an hour |
 | Cloudflare Workers Paid ($5/mo) | Upgrade before launch | Free plan allows about 10 browser minutes a day; one busy day stops all audits |
-| Paddle | Add `PADDLE_API_KEY` (sandbox now, live later) to Vercel; apply for live once legal pages are on the domain | Powers the customer portal and in-app plan changes; without it subscribers can't switch plans; live approval needs the legal pages |
+| Paddle | Sandbox `PADDLE_API_KEY` is set. Apply for live once the legal pages are on your domain, then swap in live keys | Live approval needs the legal pages on your own domain |
 | Seats | Site 1, Agency 5, Scale 15; sell extra seats later only if agencies ask | The PRD set no seat counts; these follow how agencies split client work |
 | Annual price | Ten times monthly ($390, $990, $1,990) | The usual "2 months free" offer: cash up front without a deep discount |
 | Legal pages | Set `NEXT_PUBLIC_LEGAL_ENTITY` and `NEXT_PUBLIC_SUPPORT_EMAIL`; review the defaults (14-day refund on a first payment, 30 days' notice of price changes, 14 days' notice of terms changes) with a lawyer | The pages are a sound starting point, not legal advice, and they name your business |
 | 7-day trial | Yes, on Site and Agency, card required | Buyers see a live journey before paying; Paddle handles it on the price |
 | Analytics | Cookieless, server-side events | A consent product shouldn't set tracking cookies on its own site |
+| Google sign-in | Create a Google OAuth client and turn on the Google provider in Supabase | Most agency users have Google Workspace; the button appears once it's on |
+| Region-pinned browsing | Decide after launch, once customers ask for EU-only banners | Needs a paid EU proxy for the browser; most banners already show to Cloudflare's browsers |

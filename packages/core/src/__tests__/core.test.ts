@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeAuditScoreAndFindings,
   decodeConsentModeV2,
+  isConsentGrantedInState,
   evaluateBaselineAssertions,
   isPrivateIpv4,
   isPrivateIpv6,
@@ -40,6 +41,12 @@ describe("Consent Mode v2 Decoder (gcs / gcd)", () => {
     const postAccept = decodeConsentModeV2("G111", "11r1r1r1r5");
     expect(postAccept?.gcd_decoded?.ad_user_data).toBe("denied_to_granted");
     expect(postAccept?.gcd_decoded?.ad_personalization).toBe("denied_to_granted");
+  });
+
+  it("treats a denial set only by an update (m) as denied, not unknown", () => {
+    const updateOnly = decodeConsentModeV2(null, "11m1m1m1m5");
+    expect(updateOnly?.gcd_decoded?.ad_storage).toBe("denied_update_only");
+    expect(isConsentGrantedInState(updateOnly)).toBe(false);
   });
 });
 

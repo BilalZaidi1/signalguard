@@ -1,9 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
-import { ChevronRight, Clock, Globe2, Timer, Wand2 } from "lucide-react";
+import { ChevronRight, Clock, Timer, Wand2 } from "lucide-react";
 import { AutoRefresh } from "@/components/dashboard/journey-controls";
 import { ArrowUpRight, Badge, Card, Hero, Sheet } from "@/components/dashboard/ui";
-import { CATEGORY_LABELS, REGION_LABELS, RUN_TYPE_LABELS, VENDOR_LABELS, runHeadline, scoreTone, timeAgo } from "@/lib/format";
+import { CATEGORY_LABELS, RUN_TYPE_LABELS, VENDOR_LABELS, runHeadline, scoreTone, timeAgo } from "@/lib/format";
 import { getWorkspaceContext } from "@/lib/workspace";
 
 export const metadata: Metadata = { title: "Run · SignalGuard" };
@@ -113,7 +113,6 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
         </h1>
         <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[14px] text-white/90">
           <span className="inline-flex items-center gap-1.5"><Clock className="h-4 w-4" /> {when} ({timeAgo(run.created_at)})</span>
-          <span className="inline-flex items-center gap-1.5"><Globe2 className="h-4 w-4" /> {REGION_LABELS[run.proxy_region] ?? run.proxy_region} browser</span>
           {run.duration_ms ? <span className="inline-flex items-center gap-1.5"><Timer className="h-4 w-4" /> {(run.duration_ms / 1000).toFixed(1)}s</span> : null}
           {run.health_score != null && <span className="rounded-full bg-white px-2.5 py-0.5 text-[13px] font-semibold text-ink-primary">{run.health_score}/100</span>}
         </div>

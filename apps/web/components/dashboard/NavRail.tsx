@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { CreditCard, LayoutGrid, LogOut, Settings, ShieldAlert, ScanSearch, Users } from "lucide-react";
+import { CreditCard, LayoutGrid, LifeBuoy, LogOut, Settings, ShieldAlert, ScanSearch, Users } from "lucide-react";
 import { LogoMark } from "./ui";
 
 const MAIN = [
@@ -62,6 +62,16 @@ export function NavRail({ initials, openIncidents }: { initials: string; openInc
         ))}
       </div>
       <div className="ml-auto flex items-center gap-1.5 md:mt-auto md:ml-0 md:flex-col">
+        <a
+          href="/help"
+          target="_blank"
+          rel="noopener"
+          title="Help center (opens in a new tab)"
+          aria-label="Help center (opens in a new tab)"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink-secondary hover:bg-subtle hover:text-ink-primary md:h-11 md:w-11"
+        >
+          <LifeBuoy className="h-[20px] w-[20px]" strokeWidth={1.7} />
+        </a>
         <form action="/auth/signout" method="post">
           <button title="Sign out" aria-label="Sign out" className="flex h-10 w-10 shrink-0 items-center md:h-11 md:w-11 justify-center rounded-full text-ink-secondary hover:bg-subtle hover:text-ink-primary">
             <LogOut className="h-[20px] w-[20px]" strokeWidth={1.7} />

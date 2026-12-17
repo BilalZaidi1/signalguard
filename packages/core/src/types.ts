@@ -18,6 +18,7 @@ export type GcdSignalState =
   | "denied_default"
   | "denied_default_and_update"
   | "denied_to_granted"
+  | "denied_update_only"
   | "granted_default"
   | "granted_update_only"
   | "granted_to_denied"

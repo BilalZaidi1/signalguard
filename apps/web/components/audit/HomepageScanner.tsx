@@ -206,7 +206,7 @@ export function HomepageScanner({
         >
           <div className="mb-3 flex items-center justify-between border-b border-border-hairline pb-3">
             <span className="text-[14px] font-semibold text-ink-primary">
-              Live audit · {region.toUpperCase()} browser
+              Live audit · real browser
             </span>
             <span className="font-mono text-[12px] text-ink-secondary">20s target</span>
           </div>

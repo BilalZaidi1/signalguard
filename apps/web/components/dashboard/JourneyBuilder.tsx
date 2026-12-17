@@ -84,7 +84,8 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
   const [startUrl, setStartUrl] = useState(`https://${hostname}/`);
   const [steps, setSteps] = useState<string[]>(TEMPLATES["Shopify checkout"]!);
   const [schedule, setSchedule] = useState("daily_06");
-  const [region, setRegion] = useState("eu");
+  // Stored for later region-pinned browsing; the browser location itself isn't selectable yet.
+  const region = "eu";
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<CalibrationResponse | null>(null);
   const [error, setError] = useState("");
@@ -315,23 +316,13 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
           <p className="mt-2 text-[12px] text-ink-tertiary">Start with the cookie-banner click so later steps run with consent. Journeys stop before payment.</p>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="mb-1.5 block text-[13px] font-medium" htmlFor="j-sched">Schedule (UTC)</label>
-            <select id="j-sched" value={schedule} onChange={(e) => setSchedule(e.target.value)} className={inputClass}>
-              <option value="daily_06">Daily, 06:00</option>
-              <option value="every_12h">Every 12 hours</option>
-              <option value="every_6h">Every 6 hours</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1.5 block text-[13px] font-medium" htmlFor="j-region">Browser region</label>
-            <select id="j-region" value={region} onChange={(e) => setRegion(e.target.value)} className={inputClass}>
-              <option value="eu">EU</option>
-              <option value="uk">UK</option>
-              <option value="us">US</option>
-            </select>
-          </div>
+        <div>
+          <label className="mb-1.5 block text-[13px] font-medium" htmlFor="j-sched">Schedule (UTC)</label>
+          <select id="j-sched" value={schedule} onChange={(e) => setSchedule(e.target.value)} className={inputClass}>
+            <option value="daily_06">Daily, 06:00</option>
+            <option value="every_12h">Every 12 hours</option>
+            <option value="every_6h">Every 6 hours</option>
+          </select>
         </div>
 
         <button type="button" onClick={() => calibrate()} disabled={running || steps.filter((s) => s.trim()).length === 0} className={`${primaryButton} w-full`}>

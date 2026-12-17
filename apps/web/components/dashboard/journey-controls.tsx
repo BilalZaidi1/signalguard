@@ -4,7 +4,7 @@ import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Play, Trash2 } from "lucide-react";
 import { deleteJourney, runJourneyNow, updateJourney, type ActionState } from "@/app/dashboard/actions";
-import { REGION_LABELS, SCHEDULE_LABELS } from "@/lib/format";
+import { SCHEDULE_LABELS } from "@/lib/format";
 import { inputClass, primaryButton, secondaryButton, whiteButton } from "./ui";
 
 const initial: ActionState = { ok: false, message: "" };
@@ -54,24 +54,15 @@ export function JourneySettingsForm(props: {
         <input name="start_url" type="url" defaultValue={props.startUrl} required className={`${inputClass} mt-1`} />
         <span className="mt-1 block text-[12px] font-normal text-ink-tertiary">Point it at an in-stock product if runs stop on “out of stock”.</span>
       </label>
-      <div className="grid grid-cols-2 gap-3">
-        <label className="block text-[13px] font-medium">
-          Schedule
-          <select name="schedule_preset" defaultValue={props.schedule} className={`${inputClass} mt-1`}>
-            {Object.entries(SCHEDULE_LABELS).map(([v, l]) => (
-              <option key={v} value={v}>{l}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-[13px] font-medium">
-          Browser region
-          <select name="proxy_region" defaultValue={props.region} className={`${inputClass} mt-1`}>
-            {Object.entries(REGION_LABELS).map(([v, l]) => (
-              <option key={v} value={v}>{l}</option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <label className="block text-[13px] font-medium">
+        Schedule (UTC)
+        <select name="schedule_preset" defaultValue={props.schedule} className={`${inputClass} mt-1`}>
+          {Object.entries(SCHEDULE_LABELS).map(([v, l]) => (
+            <option key={v} value={v}>{l}</option>
+          ))}
+        </select>
+      </label>
+      <input type="hidden" name="proxy_region" value={props.region} />
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <button className={primaryButton} disabled={pending}>{pending ? "Saving…" : "Save changes"}</button>
         {state.message && (

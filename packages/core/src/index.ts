@@ -13,3 +13,5 @@ export * from "./journeys/baseline.ts";
 export * from "./journeys/schema.ts";
 export * from "./journeys/planner.ts";
 export * from "./llm.ts";
+export * from "./auth/email-hook.ts";
+export * from "./region.ts";

@@ -99,7 +99,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <SectionHeading
             eyebrow="How it works"
             title="One URL. Three consent states. A clear verdict."
-            intro="Every audit opens your store in a fresh EU or US browser and runs it three times, the way real shoppers answer your cookie banner."
+            intro="Every audit opens your store in a fresh, real browser three times, once for each way shoppers answer your cookie banner."
           />
           <RevealGroup className="relative mt-16 grid gap-12 md:grid-cols-3 md:gap-10">
             <div className="pointer-events-none absolute top-8 right-[16%] left-[16%] hidden border-t-2 border-dashed border-border-strong md:block" aria-hidden="true" />

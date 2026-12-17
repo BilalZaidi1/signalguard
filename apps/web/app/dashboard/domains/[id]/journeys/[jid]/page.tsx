@@ -1,12 +1,11 @@
 import { notFound } from "next/navigation";
-import { ChevronRight, Clock, Globe2, Repeat } from "lucide-react";
+import { ChevronRight, Clock, Repeat } from "lucide-react";
 import type { Metadata } from "next";
 import { setJourneyActive } from "@/app/dashboard/actions";
 import { DeleteJourneyButton, JourneySettingsForm, RunNowButton } from "@/components/dashboard/journey-controls";
 import { ArrowUpRight, Badge, Card, Hero, Panel, Sheet } from "@/components/dashboard/ui";
 import {
   CATEGORY_LABELS,
-  REGION_LABELS,
   RUN_TYPE_LABELS,
   SCHEDULE_LABELS,
   VENDOR_LABELS,
@@ -99,7 +98,6 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
             {journey.is_active ? "Monitoring" : journey.paused_by_plan ? "Paused by plan limit" : "Paused"}
           </span>
           <span className="inline-flex items-center gap-1.5"><Repeat className="h-4 w-4" /> {SCHEDULE_LABELS[journey.schedule_preset] ?? journey.schedule_preset}</span>
-          <span className="inline-flex items-center gap-1.5"><Globe2 className="h-4 w-4" /> {REGION_LABELS[journey.proxy_region] ?? journey.proxy_region} browser</span>
           {journey.is_active && (
             <span className="inline-flex items-center gap-1.5">
               <Clock className="h-4 w-4" /> {new Date(journey.next_run_at).getTime() <= Date.now() ? "Next run due now" : `Next run ${timeAgo(journey.next_run_at)}`}
@@ -249,7 +247,6 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
             ) : (
               <dl className="space-y-2 text-[14px]">
                 <div><dt className="text-[12px] text-ink-tertiary">Schedule</dt><dd>{SCHEDULE_LABELS[journey.schedule_preset] ?? journey.schedule_preset}</dd></div>
-                <div><dt className="text-[12px] text-ink-tertiary">Browser region</dt><dd>{REGION_LABELS[journey.proxy_region] ?? journey.proxy_region}</dd></div>
                 <div><dt className="text-[12px] text-ink-tertiary">Start URL</dt><dd className="break-all">{journey.start_url}</dd></div>
                 <p className="pt-1 text-[13px] text-ink-secondary">Your role can't change journey settings.</p>
               </dl>

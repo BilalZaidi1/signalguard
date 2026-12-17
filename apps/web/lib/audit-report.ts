@@ -1,4 +1,4 @@
-import type { AuditFinding } from "@signalguard/core";
+import { inferStoreRegion, type AuditFinding } from "@signalguard/core";
 import type { PublicAuditPayload } from "@/components/audit/AuditReportView";
 
 export interface AuditRunRow {
@@ -28,6 +28,14 @@ export function hostnameOf(url: string) {
   }
 }
 
+/** Every currency the captured tracking events mention, across the three consent states. */
+export function currenciesIn(consentResults: unknown): string[] {
+  if (!consentResults || typeof consentResults !== "object") return [];
+  return Object.values(consentResults as Record<string, { events?: Array<{ currency?: string | null }> } | null>).flatMap((phase) =>
+    (phase?.events ?? []).map((e) => e.currency ?? "").filter(Boolean)
+  );
+}
+
 /** Shapes a stored audit run into the report view's payload. */
 export function toAuditPayload(run: AuditRunRow): PublicAuditPayload {
   const findings = (run.findings_json ?? []) as AuditFinding[];
@@ -46,6 +54,7 @@ export function toAuditPayload(run: AuditRunRow): PublicAuditPayload {
     expires_at: run.expires_at,
     consent_results: run.consent_results as PublicAuditPayload["consent_results"],
     findings,
+    store_region: inferStoreRegion({ hostname: hostnameOf(run.target_url), currencies: currenciesIn(run.consent_results) }),
     ai_fix_preview: firstFinding
       ? {
           unlocked_issue_index: 0,

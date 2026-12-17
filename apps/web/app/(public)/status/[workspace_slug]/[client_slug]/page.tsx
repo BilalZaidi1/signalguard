@@ -9,6 +9,8 @@ import { buildDailyHealth, summarizeHealth, type DailyHealthRow } from "@signalg
 import { HealthLegend, HealthStrip } from "@/components/charts/HealthStrip";
 import { summarizeHealthLine } from "@/lib/health-format";
 
+const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/+$/, "");
+
 export default async function BrandedClientStatusPage({
   params,
 }: {
@@ -139,7 +141,7 @@ export default async function BrandedClientStatusPage({
       {/* Subtle PLG Viral Footer (Design Doc Screen 6) */}
       <footer className="border-t border-border-hairline py-6 text-center">
         <a
-          href={`https://signalguard.dev/?utm_source=status_page&utm_medium=badge&utm_campaign=${encodeURIComponent(workspace_slug)}`}
+          href={`${SITE_URL}/?utm_source=status_page&utm_medium=badge&utm_campaign=${encodeURIComponent(workspace_slug)}`}
           className="inline-flex items-center gap-2 text-[12px] text-ink-tertiary transition-colors hover:text-ink-primary"
         >
           <span>24/7 Conversion &amp; Consent Monitoring by</span>

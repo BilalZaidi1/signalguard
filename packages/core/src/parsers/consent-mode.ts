@@ -15,6 +15,7 @@ const GCD_CHAR_MAP: Record<string, GcdSignalState> = {
   p: "denied_default",
   q: "denied_default_and_update",
   r: "denied_to_granted",
+  m: "denied_update_only",
   t: "granted_default",
   n: "granted_update_only",
   u: "granted_to_denied",

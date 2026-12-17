@@ -38,6 +38,7 @@ export function SiteNav({ tone = "light" }: { tone?: "light" | "dark" }) {
           <a href="/#how-it-works" className={`hidden md:inline ${link}`}>How it works</a>
           <a href="/tools" className={`hidden sm:inline ${link}`}>Free tools</a>
           <a href="/#pricing" className={`hidden sm:inline ${link}`}>Pricing</a>
+          <a href="/help" className={`hidden md:inline ${link}`}>Help</a>
           <a
             href="/dashboard"
             className={`rounded-full px-5 py-2.5 transition-colors ${onDark ? "bg-white text-forest hover:bg-sage-soft" : "bg-forest text-white hover:bg-forest-deep"}`}

@@ -19,6 +19,8 @@ export function SiteFooter() {
           <ul className="mt-4 space-y-2.5 text-[15px]">
             <li><a href="/#how-it-works" className="hover:text-forest">How it works</a></li>
             <li><a href="/#pricing" className="hover:text-forest">Pricing</a></li>
+            <li><a href="/help" className="hover:text-forest">Help center</a></li>
+            <li><a href="/changelog" className="hover:text-forest">Changelog</a></li>
             <li><a href="/dashboard" className="hover:text-forest">Sign in</a></li>
           </ul>
         </div>

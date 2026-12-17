@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { track } from "@/lib/analytics";
 import { constantTimeEqualStrings } from "@/lib/crypto";
 import { tierForPriceId } from "@/lib/paddle";
 import { getSupabaseServiceClient } from "@/lib/supabase";
@@ -179,6 +180,9 @@ export async function POST(req: NextRequest) {
         .eq("id", workspace.id);
 
       await applyPlanEntitlements(workspace.id);
+      if (event.event_type === "subscription.created") {
+        await track("paddle_checkout_completed", { workspaceId: workspace.id, properties: { plan: resolvedTier, interval } });
+      }
       break;
     }
 

@@ -40,19 +40,35 @@ pnpm --filter @signalguard/web dev
 1. **Supabase**
    - Apply the migrations in order, `0001` to `0008` in `supabase/migrations/`. Migration `0002` needs the `pg_cron` and `pg_net` extensions. Migration `0007` adds team invites and seat limits, the daily health function behind the 30-day trends, and the public `brand-logos` Storage bucket (512 KB, PNG/JPEG/WebP) that only server code writes to. Migration `0008` replaces fixed roles with permission-based roles (see **Teams and roles**), moves `pg_net` into the `extensions` schema, and adds `apply_plan_entitlements()`, which the Paddle webhook calls to pause and resume monitoring when the plan changes.
    - Before applying `0002`, add two Vault secrets: `sg_app_url` (for example `https://signalguard.dev`) and `sg_cron_secret` (the same value as `CRON_SECRET` in Vercel).
-   - Configure Google OAuth and Magic Link. Set the Site URL to the app URL and add `<app-url>/auth/callback` to the allowed redirect URLs.
-   - For real customers, point Auth → SMTP at Resend: Supabase's built-in mailer only sends a few emails an hour, and only to your own team.
+   - Set the Site URL to the app URL and add `<app-url>/auth/callback` to the allowed redirect URLs.
+   - **Google sign-in:** create an OAuth client (Web application) in Google Cloud Console with the redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`, then turn on Authentication → Providers → Google with its client ID and secret. The sign-in page reads Supabase's public settings and only shows **Continue with Google** while the provider is on.
+   - **Branded sign-in emails:** see **Sign-in emails** below. Supabase's built-in mailer only sends a few emails an hour, and only to your own team.
 2. **Cloudflare** (`workers/auditor`)
    - Create the R2 bucket `signalguard-artifacts`, with a lifecycle rule that deletes objects after 180 days.
    - Create the queues `sg-journey-runs`, `sg-retry-confirm` and `sg-journey-dlq`.
    - Set the Worker secrets `STREAM_TOKEN_SECRET`, `INTERNAL_CALLBACK_SECRET` and `LLM_API_KEY` (plus `LLM_PROVIDER`, see **AI provider** below), then run `pnpm worker:deploy`. `wrangler.toml` sets `keep_names = false`; keep it, because esbuild's name helpers break code that runs inside the browser page.
    - Create an API token with **Queues: Edit** permission, so Vercel can enqueue scheduled runs.
 3. **Vercel** (`apps/web`): set every variable in `apps/web/.env.example`, including `AUDITOR_WORKER_URL` (the deployed Worker URL, used for signed calibration and site-scan calls), `INTERNAL_CALLBACK_SECRET` (same value as the Worker's), `CRON_SECRET`, `CF_ACCOUNT_ID`, `CF_JOURNEY_QUEUE_ID`, `CF_QUEUES_API_TOKEN` and `DATA_ENCRYPTION_KEY`. Then deploy.
-   - **Email:** `RESEND_API_KEY` and `EMAIL_FROM` (an address on a domain verified in Resend). Without them, alerts and digests go to Slack only, and Settings says so.
+   - **Email:** `RESEND_API_KEY` and `EMAIL_FROM` (an address on a domain verified in Resend). Without them, alerts and digests go to Slack only, and Settings says so. `SEND_EMAIL_HOOK_SECRET` turns on branded sign-in emails (see **Sign-in emails**).
    - **Legal pages:** `NEXT_PUBLIC_LEGAL_ENTITY` (the business name shown on Terms, Privacy and Refunds) and `NEXT_PUBLIC_SUPPORT_EMAIL`.
 4. **Paddle**: create monthly prices for Site ($39), Agency ($99) and Scale ($199) and annual prices at ten times monthly ($390, $990, $1,990), point the webhook to `/api/v1/webhooks/paddle`, and set the default payment link to `<app-url>/dashboard/billing`.
    - Put the six checkout prices in `NEXT_PUBLIC_PADDLE_PRICE_*` and `NEXT_PUBLIC_PADDLE_PRICE_*_ANNUAL`, and list both of a plan's prices, comma-separated, in its `PADDLE_PRICE_IDS_*`.
    - Add a server-side `PADDLE_API_KEY`. It lets **Manage subscription** open Paddle's customer portal and lets subscribers switch plan or billing period in place (Paddle prorates the difference). Without it, subscribers see that plan changes aren't available, and never a second checkout. `NEXT_PUBLIC_PADDLE_ENV=sandbox` makes it use the sandbox API.
+
+## Sign-in emails
+
+Supabase Auth handles sign-in; SignalGuard writes and sends the emails. Supabase's **Send Email** hook calls `/api/v1/auth/send-email` (Standard Webhooks signature, checked with `SEND_EMAIL_HOOK_SECRET`), and the app renders the email in the SignalGuard layout and sends it through Resend. Every email has a plain-text part, and Resend's idempotency key stops a retried hook from sending twice.
+
+- **Links** go to `/auth/confirm`, which only shows a **Continue** button; the button posts to `/auth/verify`, which uses the one-time token. Email security scanners that open every link therefore can't use up a sign-in link before the person clicks.
+- **Codes:** sign-in and sign-up emails also carry the one-time code, which can be typed on the sign-in page instead of opening the link (useful when the email is read on another device).
+- **Covered:** sign-in, sign-up confirmation, invite, account recovery, email change (both addresses when Secure Email Change is on), reauthentication codes and security notices.
+
+To turn it on, in this order (sign-in emails stop if the hook is on before Resend works):
+
+1. Verify the sending domain in Resend, then set `RESEND_API_KEY` and `EMAIL_FROM` in Vercel.
+2. In Supabase → Authentication → Hooks, add a **Send Email** hook of type HTTPS with the URL `<app-url>/api/v1/auth/send-email`, and generate a secret.
+3. Put that secret (`v1,whsec_…`) in Vercel as `SEND_EMAIL_HOOK_SECRET` and redeploy.
+4. Turn the hook on and send yourself a sign-in link.
 
 ## Teams and roles
 
@@ -107,6 +123,6 @@ The AI steps (turning plain-English journey steps into selectors, self-healing b
 
 Release 1.1 (launch-ready) is done. Monitoring closes the loop: a failing run is re-checked after 60 seconds, a confirmed failure opens an incident with an AI fix ticket and alerts Slack and email, and the next passing run resolves it. Customers can run a journey on demand, read every run in plain English, edit or delete journeys, send test alerts, manage their subscription in Paddle's portal and allowlist SignalGuard behind bot protection. Terms, Privacy and Refund pages, a getting-started checklist and branded 404/error pages are in place.
 
-Release 1.2 (agency) is done: team invites with owner, admin and member roles and per-plan seats; the agency's logo on client status pages and the Monday digest; a 30-day health trend on every domain, journey and status page; and annual billing, with in-place plan changes for subscribers.
+Release 1.2 (agency) is done: team invites with roles and per-plan seats; the agency's logo on client status pages and the Monday digest; a 30-day health trend on every domain, journey and status page; and annual billing, with in-place plan changes for subscribers.
 
-Release 1.3 is in progress. Done so far: permission-based roles with custom roles; a dashboard that fills the screen edge to edge; monitoring that resumes by itself when a workspace upgrades again after a downgrade; and the Supabase security advisor findings fixed. Still to come: branded email through Resend, Google sign-in, claimable reports, region labels on scores, a help center and product analytics. See [docs/PRODUCT-PLAN.md](docs/PRODUCT-PLAN.md) for the plan and [docs/ROADMAP.md](docs/ROADMAP.md) for the build history.
+Release 1.3 (growth) is done: permission-based roles with custom roles; a full-screen dashboard; monitoring that resumes after a re-upgrade; the Supabase advisor findings fixed; a help center at `/help` and a changelog; saving a free report to a workspace; "Leaks for EU visitors" labels for stores outside the EU; cookieless product analytics; and branded sign-in emails through Resend with Google sign-in, both switched on from your accounts (see "Sign-in emails" and deployment step 1). The back office will be planned separately. See [docs/PRODUCT-PLAN.md](docs/PRODUCT-PLAN.md) for the plan and [docs/ROADMAP.md](docs/ROADMAP.md) for the build history.

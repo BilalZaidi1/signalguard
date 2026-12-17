@@ -258,7 +258,7 @@ export async function runThreeStateAudit(
   options.onPhase?.({
     step: 1,
     code: "BROWSER_LAUNCHED",
-    label: `Launching isolated ${region.toUpperCase()} headless browser`,
+    label: "Launching an isolated headless browser",
     elapsed_ms: Date.now() - startedAt,
   });
 

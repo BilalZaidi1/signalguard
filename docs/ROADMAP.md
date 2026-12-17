@@ -41,7 +41,9 @@ Each phase is sized to fit one working session and ends with a green build pushe
 - [x] Verified end to end in a browser against the local Supabase stand-in and a signed stand-in worker running the real calibrator.
 - [ ] Not yet verified: the real OpenAI selector call and the deployed Cloudflare Worker.
 
-## Phase 5: launch
-- Deploy in order: Supabase → Cloudflare Worker, R2 and Queues → Vercel → Paddle.
-- PostHog funnel: audit → signup → paid.
+## Phase 5: launch (in progress)
+- Deployed: Supabase, Cloudflare Worker with R2 and Queues, Vercel and the Paddle sandbox (16 December 2026).
+- Releases 1.1, 1.2 and 1.3 shipped on 16–17 December 2026; see [PRODUCT-PLAN.md](PRODUCT-PLAN.md) and `/changelog`.
+- Funnel: cookieless server-side events in `product_events` replace the PostHog plan, so SignalGuard's own site needs no consent banner.
+- Before launch: own domain, verified Resend sender, Send Email hook, Cloudflare Workers Paid, Paddle live approval.
 - Launch posts on Product Hunt, Indie Hackers and relevant subreddits.

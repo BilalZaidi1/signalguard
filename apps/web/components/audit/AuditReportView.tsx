@@ -4,9 +4,11 @@ import { useState } from "react";
 import * as Collapsible from "@radix-ui/react-collapsible";
 import { motion, useReducedMotion } from "framer-motion";
 import {
+  BookmarkPlus,
   Check,
   ChevronRight,
   Copy,
+  Globe,
   Link2,
   Lock,
   ShieldAlert,
@@ -15,6 +17,7 @@ import type {
   AuditFinding,
   ConsentPhase,
   PhaseResult,
+  StoreRegionInference,
   TelemetryEvent,
 } from "@signalguard/core";
 import { HealthScoreGauge } from "./HealthScoreGauge";
@@ -39,6 +42,8 @@ export interface PublicAuditPayload {
     accept_all: PhaseResult;
   };
   findings: AuditFinding[];
+  /** Where the store seems to sell; scores always follow EU/UK consent rules. */
+  store_region?: StoreRegionInference;
   ai_fix_preview: {
     unlocked_issue_index: number;
     locked_remaining_count: number;
@@ -211,6 +216,8 @@ export function AuditReportView({ audit, inApp = false }: { audit: PublicAuditPa
           ? "WARNING"
           : "LEAK";
 
+  // Scores follow EU/UK consent rules. For a store that sells elsewhere, say so instead of alarming.
+  const outsideEu = audit.store_region?.region === "non_eu";
   const verdictLabel =
     audit.status === "waf_blocked"
       ? "WAF BLOCKED"
@@ -218,7 +225,11 @@ export function AuditReportView({ audit, inApp = false }: { audit: PublicAuditPa
         ? "HEALTHY"
         : audit.health_score >= 60
           ? "NEEDS ATTENTION"
-          : "CRITICAL RISK";
+          : outsideEu
+            ? "LEAKS FOR EU VISITORS"
+            : "CRITICAL RISK";
+  const consentFindings = audit.findings.some((f) => /PRE_CONSENT|REJECT_LEAK|NO_CMP|CONSENT_MODE/.test(f.code));
+  const canSave = !inApp && Boolean(audit.expires_at);
 
   async function handleCopyLink() {
     await navigator.clipboard.writeText(shareUrl());
@@ -300,7 +311,7 @@ export function AuditReportView({ audit, inApp = false }: { audit: PublicAuditPa
                   CMP: {audit.cmp_detected ?? "None Detected"}
                 </span>
                 <span className="font-mono text-[11px] text-ink-tertiary uppercase">
-                  {audit.proxy_region} · {(audit.duration_ms / 1000).toFixed(1)}s
+                  Real browser · {(audit.duration_ms / 1000).toFixed(1)}s
                 </span>
               </div>
               <h1 className="mt-2 text-[24px] leading-tight font-semibold tracking-[-0.02em] text-ink-primary">
@@ -320,8 +331,17 @@ export function AuditReportView({ audit, inApp = false }: { audit: PublicAuditPa
               className="inline-flex h-11 items-center gap-2 rounded-full border border-border-hairline bg-surface px-5 text-[13px] font-medium text-ink-primary transition-colors hover:bg-subtle"
             >
               {copiedLink ? <Check className="h-4 w-4 text-status-healthy" /> : <Link2 className="h-4 w-4" />}
-              <span>{copiedLink ? "Link Copied" : inApp ? "Copy shareable link" : "Copy Shareable Link (7d)"}</span>
+              <span>{copiedLink ? "Link Copied" : audit.expires_at && !inApp ? "Copy Shareable Link (7d)" : "Copy shareable link"}</span>
             </button>
+            {canSave && (
+              <a
+                href={`/dashboard/audit/${audit.public_slug}`}
+                className="inline-flex h-11 items-center gap-2 rounded-full border border-border-hairline bg-surface px-5 text-[13px] font-medium text-ink-primary transition-colors hover:bg-subtle"
+              >
+                <BookmarkPlus className="h-4 w-4" />
+                <span>Save to workspace</span>
+              </a>
+            )}
             <a
               href={monitorHref}
               className="inline-flex h-11 items-center gap-2 rounded-full bg-forest px-5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
@@ -331,6 +351,22 @@ export function AuditReportView({ audit, inApp = false }: { audit: PublicAuditPa
           </div>
         </div>
       </header>
+
+      {outsideEu && consentFindings && (
+        <div className="mt-3 flex items-start gap-3 rounded-[var(--radius-tile)] bg-surface p-5 text-[14px] text-ink-primary">
+          <Globe className="mt-0.5 h-5 w-5 shrink-0 text-forest" />
+          <div>
+            <div className="font-semibold">
+              This store looks like it sells outside the EU{audit.store_region?.basis ? ` (${audit.store_region.basis})` : ""}
+            </div>
+            <p className="mt-1 max-w-3xl text-[13px] leading-relaxed text-ink-secondary">
+              SignalGuard scores every site against EU and UK consent rules, which require consent before ad and analytics tags
+              fire. If you don&apos;t sell to the EU or UK, tags firing before consent may be allowed where you do.
+              Duplicate events and missing parameters still cost you data everywhere.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* WAF Blocked Dedicated State */}
       {audit.status === "waf_blocked" && (

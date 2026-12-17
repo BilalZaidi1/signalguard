@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { emailShell, escapeHtml, isEmailConfigured, sendEmail } from "@/lib/email";
+import { emailText, escapeHtml, isEmailConfigured, renderEmail, sendEmail } from "@/lib/email";
 import { getSupabaseServiceClient } from "@/lib/supabase";
 
 export const INVITE_TTL_DAYS = 7;
@@ -157,18 +157,18 @@ export async function sendInviteEmail(input: { to: string; workspaceName: string
   if (!isEmailConfigured()) return { ok: false as const, error: "Email delivery isn't set up." };
   const who = input.inviterEmail ? escapeHtml(input.inviterEmail) : "A teammate";
   const ws = escapeHtml(input.workspaceName);
-  return sendEmail({
-    to: [input.to],
-    subject: `Join ${input.workspaceName} on SignalGuard`,
-    html: emailShell({
-      eyebrow: "Invitation",
-      eyebrowColor: "#3d6b55",
-      title: `Join ${input.workspaceName} on SignalGuard`,
-      body: `<p style="font-size:15px;line-height:1.55;margin:0 0 12px;">${who} invited you to join <strong>${ws}</strong> with the ${escapeHtml(input.roleName)} role.</p>
-<p style="font-size:15px;line-height:1.55;margin:0;">SignalGuard checks that your ad pixels and analytics fire correctly and respect cookie consent, and alerts the team when a checkout stops tracking.</p>`,
-      ctaLabel: "Accept invite",
-      ctaUrl: input.link,
-      footer: `This invite expires in ${INVITE_TTL_DAYS} days and only works for ${input.to}. If you weren't expecting it, you can ignore this email.`,
-    }),
+  const { html, text } = renderEmail({
+    preheader: `${input.inviterEmail ?? "A teammate"} invited you to ${input.workspaceName} on SignalGuard.`,
+    eyebrow: "Team invite",
+    eyebrowColor: "#3d6b51",
+    title: `Join ${input.workspaceName} on SignalGuard`,
+    body:
+      emailText.p(`${who} invited you to join <strong>${ws}</strong> with the <strong>${escapeHtml(input.roleName)}</strong> role.`) +
+      emailText.p("SignalGuard checks that ad pixels and analytics fire correctly and respect cookie consent, and alerts the team when a checkout stops tracking."),
+    ctaLabel: "Accept invite",
+    ctaUrl: input.link,
+    linkFallback: true,
+    footer: `This invite expires in ${INVITE_TTL_DAYS} days and only works for ${input.to}. If you weren't expecting it, you can ignore this email.`,
   });
+  return sendEmail({ to: [input.to], subject: `Join ${input.workspaceName} on SignalGuard`, html, text });
 }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import type { AssertionViolation } from "@signalguard/core";
+import { inferStoreRegion, type AssertionViolation } from "@signalguard/core";
+import { track } from "@/lib/analytics";
 import { decryptSecret } from "@/lib/crypto";
 import { processJourneyIncidentLifecycle } from "@/lib/incident-processor";
 import { verifyWorkerCallbackSignature } from "@/lib/security";
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
       ...(payload.parent_run_id ? { parent_run_id: payload.parent_run_id } : {}),
     })
     .eq("id", payload.run_id)
-    .select("id, public_slug, domain_id, workspace_id, journey_id, target_url, proxy_region")
+    .select("id, public_slug, domain_id, workspace_id, journey_id, target_url, proxy_region, run_type")
     .single();
 
   if (error || !updated) {
@@ -116,6 +117,26 @@ export async function POST(req: NextRequest) {
 
   if (updated.public_slug) {
     revalidatePath(`/audit/${updated.public_slug}`);
+  }
+
+  if (updated.run_type === "free_audit") {
+    let host = "";
+    try {
+      host = new URL(updated.target_url).hostname;
+    } catch {
+      // keep empty
+    }
+    const currencies = Object.values(payload.consent_results ?? {}).flatMap((phase) =>
+      ((phase as { events?: Array<{ currency?: string | null }> } | null)?.events ?? []).map((e) => e.currency ?? null)
+    );
+    await track("public_audit_completed", {
+      properties: {
+        status: payload.status,
+        score_band: payload.health_score >= 90 ? "healthy" : payload.health_score >= 60 ? "warning" : "leak",
+        cmp: Boolean(payload.cmp_detected),
+        region: inferStoreRegion({ hostname: host, currencies }).region,
+      },
+    });
   }
 
   const journeyId = updated.journey_id ?? payload.journey_id ?? null;

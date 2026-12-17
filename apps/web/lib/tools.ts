@@ -102,7 +102,7 @@ export const TOOL_PAGES: ToolPage[] = [
     faqs: [
       { q: "Which consent platforms are supported?", a: "Cookiebot, OneTrust, Usercentrics, CookieYes, Complianz, Didomi, Quantcast, Iubenda, Shopify Privacy, Borlabs, CookieHub, Termly, Axeptio, Pandectes, Klaro and more." },
       { q: "Why would Cookiebot fail to block a tag?", a: "Usually because a tag is hard-coded outside GTM, lacks the right data-cookieconsent attribute, or a GTM trigger ignores consent state." },
-      { q: "Which region do you test from?", a: "Audits run from an EU region by default, so consent banners behave as they would for GDPR-covered visitors." },
+      { q: "Which region do you test from?", a: "Audits run in Cloudflare's browser network rather than from a fixed country, and every result is scored against EU and UK consent rules. If your banner is only shown to visitors from certain countries, the report may say no banner was found." },
     ],
   },
 ];
