@@ -36,6 +36,36 @@ export function normalizeHostname(input: string): string | null {
   return host;
 }
 
+// Second-level labels that sit under a two-letter country code as part of the public suffix
+// ("com.pk", "co.uk", "com.au"), so "shop.brand.com.pk" belongs to "brand.com.pk".
+const COUNTRY_SECOND_LEVEL = new Set(["co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go", "gob", "gv", "ltd", "plc", "sch", "nic", "mil", "info", "biz", "web", "ind", "firm", "gen"]);
+// Shared hosting suffixes where each subdomain is a different owner's site.
+const SHARED_HOST_SUFFIXES = [
+  "myshopify.com", "shopifypreview.com", "wixsite.com", "squarespace.com", "bigcartel.com", "mybigcommerce.com",
+  "vercel.app", "netlify.app", "pages.dev", "workers.dev", "github.io", "herokuapp.com", "web.app", "firebaseapp.com",
+  "azurewebsites.net", "cloudfront.net", "appspot.com", "wordpress.com", "blogspot.com", "webflow.io", "square.site",
+];
+
+/**
+ * The registrable part of a hostname, approximated without the full public suffix list:
+ * "us.khaadi.com" → "khaadi.com", "shop.brand.com.pk" → "brand.com.pk", "a.myshopify.com" → "a.myshopify.com".
+ */
+export function registrableDomain(hostname: string): string {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  const shared = SHARED_HOST_SUFFIXES.find((s) => host.endsWith(`.${s}`));
+  const labels = host.split(".").filter(Boolean);
+  if (shared) return labels.slice(-(shared.split(".").length + 1)).join(".");
+  if (labels.length <= 2) return labels.join(".");
+  const tld = labels[labels.length - 1]!;
+  const second = labels[labels.length - 2]!;
+  return labels.slice(tld.length === 2 && COUNTRY_SECOND_LEVEL.has(second) ? -3 : -2).join(".");
+}
+
+/** True when two hostnames belong to the same registrable domain (us.khaadi.com and pk.khaadi.com). */
+export function sameRegistrableDomain(a: string, b: string): boolean {
+  return registrableDomain(a) === registrableDomain(b);
+}
+
 export type DiffLine = { kind: "same" | "added" | "removed"; text: string };
 
 /** Line-level LCS diff, for before/after JSON payload views. Inputs are capped to keep it O(n·m)-safe. */

@@ -18,6 +18,7 @@ import { getWorkspaceContext } from "@/lib/workspace";
 import { buildDailyHealth, summarizeHealth, type DailyHealthRow } from "@signalguard/core";
 import { HealthStrip } from "@/components/charts/HealthStrip";
 import { summarizeHealthLine } from "@/lib/health-format";
+import { describeSelector } from "@/lib/steps";
 
 export const metadata: Metadata = { title: "Journey · SignalGuard" };
 
@@ -206,7 +207,7 @@ export default async function JourneyPage({ params }: { params: Promise<{ id: st
                     <div className="min-w-0">
                       <p className="font-medium">{s.natural_desc}</p>
                       <p className="truncate font-mono text-[11px] text-ink-tertiary" title={s.primary_selector}>
-                        {ACTION_LABELS[s.action] ?? s.action} · {s.primary_selector}
+                        {ACTION_LABELS[s.action] ?? s.action} · {describeSelector(s.primary_selector)}
                         {s.input_value ? ` · “${s.input_value}”` : ""}
                       </p>
                     </div>

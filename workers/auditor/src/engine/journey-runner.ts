@@ -1,4 +1,4 @@
-import { DEFAULT_BROWSER_USER_AGENT } from "@signalguard/core";
+import { BUILTIN_FIRST_AVAILABLE_OPTION, DEFAULT_BROWSER_USER_AGENT, resolveSelectorByRules, type RuleDomNode } from "@signalguard/core";
 import type { Browser, Page } from "playwright";
 import { installEvaluateShim } from "./browser-shim.ts";
 import {
@@ -13,6 +13,8 @@ import {
 } from "@signalguard/core";
 import { extractPrunedInteractiveDom } from "./dom-extractor.ts";
 import { resolveSelectorWithGpt } from "./ai-selectors.ts";
+import { detectOptionPicker, selectFirstAvailableOption } from "./option-picker.ts";
+import { dismissInterstitials, isClickIntercepted } from "./interstitials.ts";
 import type { LlmConfig } from "@signalguard/core";
 
 export interface JourneyStep {
@@ -47,6 +49,11 @@ const OOS_REGEX = /out of stock|sold out|unavailable|notify me/i;
 const CART_STEP_HINT = /cart|bag|buy|checkout|add/i;
 
 async function isElementOutOfStock(page: Page, selector: string, stepDesc: string): Promise<boolean> {
+  if (selector === BUILTIN_FIRST_AVAILABLE_OPTION) {
+    // Every size (or colour…) sold out: the product, not the tracking, is the problem.
+    const picker = await detectOptionPicker(page).catch(() => null);
+    return Boolean(picker?.found && picker.total > 0 && picker.available === 0);
+  }
   if (!CART_STEP_HINT.test(stepDesc)) return false;
   try {
     const loc = page.locator(selector).first();
@@ -71,16 +78,58 @@ export async function performAction(page: Page, step: JourneyStep, selector: str
     return;
   }
 
-  const loc = page.locator(selector).first();
-  await loc.waitFor({ state: "visible", timeout: 6_000 });
-
-  if (step.action === "click") {
-    await loc.click({ timeout: 6_000 });
-  } else if (step.action === "fill") {
-    await loc.fill(step.input_value ?? "", { timeout: 6_000 });
-  } else if (step.action === "select") {
-    await loc.selectOption(step.input_value ?? "", { timeout: 6_000 });
+  if (selector === BUILTIN_FIRST_AVAILABLE_OPTION) {
+    await selectFirstAvailableOption(page);
+    return;
   }
+
+  // The first visible match: stores often keep hidden copies (mobile menus, sticky bars) earlier in the page.
+  const loc = page.locator(selector).filter({ visible: true }).first();
+  await loc.waitFor({ state: "visible", timeout: 6_000 });
+  if (step.action === "click") {
+    // Clear anything drawn over the element (a cart drawer, a chat bubble, a late popup) before
+    // clicking, rather than waiting out a click that can never land.
+    await loc.scrollIntoViewIfNeeded({ timeout: 3_000 }).catch(() => {});
+    await dismissInterstitials(page, loc);
+  }
+
+  const act = async () => {
+    if (step.action === "click") {
+      await loc.click({ timeout: 6_000 });
+    } else if (step.action === "fill") {
+      await loc.fill(step.input_value ?? "", { timeout: 6_000 });
+    } else if (step.action === "select") {
+      await loc.selectOption(step.input_value ?? "", { timeout: 6_000 });
+    }
+  };
+  try {
+    await act();
+  } catch (err) {
+    // A popup that opened mid-journey can cover the element: close it and try once more.
+    if (!isClickIntercepted(err) || !(await dismissInterstitials(page, loc))) throw err;
+    await act();
+  }
+}
+
+/** Turns Playwright's call log into a reason a store owner can act on. */
+export function explainActionError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/intercepts pointer events/i.test(msg)) {
+    return "Something on the page, such as a popup or overlay, covered the element and SignalGuard couldn't close it.";
+  }
+  if (/element is not enabled|element is disabled/i.test(msg)) {
+    return "The element stayed disabled. A required choice, such as a size, may not be selected yet.";
+  }
+  if (/not attached to the dom|element is detached|was detached/i.test(msg)) {
+    return "The page replaced the element while SignalGuard was clicking it.";
+  }
+  if (/locator resolved to|element is not visible/i.test(msg) && /to be visible|not visible/i.test(msg)) {
+    return "The element is on the page but stayed hidden.";
+  }
+  if (/waiting for locator|to be visible/i.test(msg)) {
+    return "No visible element on the page matches this step.";
+  }
+  return msg.split("\n")[0]!.slice(0, 200) || "unknown error";
 }
 
 export async function runScheduledJourney(
@@ -184,6 +233,8 @@ export async function runScheduledJourney(
     for (const step of mutatedSteps) {
       activeStepOrder = step.order;
       stepEvents[activeStepOrder] = [];
+      // Newsletter and discount popups sit over the page; cookie banners are left for the journey.
+      await dismissInterstitials(page);
 
       // OOS check prior to click
       if (await isElementOutOfStock(page, step.primary_selector, step.natural_desc)) {
@@ -200,6 +251,7 @@ export async function runScheduledJourney(
       }
 
       let executed = false;
+      let lastError: unknown = null;
 
       // Attempt 1: Saved primary selector ($0 LLM cost)
       try {
@@ -210,10 +262,13 @@ export async function runScheduledJourney(
         try {
           await performAction(page, step, step.fallback_selector);
           executed = true;
-        } catch {
-          // Attempt 3: single-pass AI selector self-healing (skipped when no AI key is set)
-          const prunedDom = await extractPrunedInteractiveDom(page, 12_000);
-          const healed = params.llm
+        } catch (err) {
+          lastError = err;
+          // Attempt 3: single-pass selector self-healing, by the AI model when a key is set and
+          // otherwise by matching the step's words. Built-in steps re-detect the page on every run already.
+          const builtin = step.primary_selector === BUILTIN_FIRST_AVAILABLE_OPTION;
+          const prunedDom = builtin ? "[]" : await extractPrunedInteractiveDom(page, 8_000, step.natural_desc);
+          const aiHealed = params.llm && !builtin
             ? await resolveSelectorWithGpt({
             llm: params.llm,
             naturalDesc: step.natural_desc,
@@ -225,6 +280,20 @@ export async function runScheduledJourney(
             maxRetries: 0,
               })
             : null;
+          // Without an answer from the model, the element whose own words match the step.
+          let ruled: ReturnType<typeof resolveSelectorByRules> = null;
+          if (!aiHealed && !builtin) {
+            try {
+              ruled = resolveSelectorByRules(step.natural_desc, JSON.parse(prunedDom) as RuleDomNode[]);
+            } catch {
+              ruled = null;
+            }
+          }
+          const healed =
+            aiHealed ??
+            (ruled && ruled.action === step.action && ruled.primary_selector !== step.primary_selector && ruled.primary_selector !== step.fallback_selector
+              ? ruled
+              : null);
 
           if (healed) {
             try {
@@ -239,7 +308,8 @@ export async function runScheduledJourney(
               step.primary_selector = healed.primary_selector;
               step.fallback_selector = healed.fallback_selector;
               executed = true;
-            } catch {
+            } catch (err) {
+              lastError = err;
               executed = false;
             }
           }
@@ -252,7 +322,10 @@ export async function runScheduledJourney(
           waf_signature: null,
           violations: [],
           step_events: stepEvents,
-          console_errors: [...consoleErrors, `JOURNEY_STEP_UNREACHABLE: step ${step.order}`],
+          console_errors: [
+            ...consoleErrors,
+            `JOURNEY_STEP_UNREACHABLE: step ${step.order}${lastError ? `: ${explainActionError(lastError)}` : ""}`,
+          ],
           selector_heal_log: healLog,
           updated_steps: healLog.length > 0 ? mutatedSteps : null,
           duration_ms: Date.now() - startedAt,

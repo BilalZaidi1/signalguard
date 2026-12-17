@@ -12,6 +12,7 @@ export * from "./health/daily-health.ts";
 export * from "./journeys/baseline.ts";
 export * from "./journeys/schema.ts";
 export * from "./journeys/planner.ts";
+export * from "./journeys/rule-selectors.ts";
 export * from "./llm.ts";
 export * from "./auth/email-hook.ts";
 export * from "./region.ts";

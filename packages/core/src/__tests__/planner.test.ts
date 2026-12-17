@@ -71,3 +71,82 @@ describe("product form handling", () => {
     expect(plans[0]!.steps.slice(0, 2)).toEqual(["Select the first available size", "Click the Add to Cart button"]);
   });
 });
+
+import { FIRST_AVAILABLE_OPTION_STEP, PRICE_TEXT, rankListingLinks } from "../journeys/planner.ts";
+import { registrableDomain, sameRegistrableDomain } from "../plans.ts";
+
+describe("registrable domains", () => {
+  it("groups country stores and country-code suffixes", () => {
+    expect(registrableDomain("us.khaadi.com")).toBe("khaadi.com");
+    expect(sameRegistrableDomain("pk.khaadi.com", "us.khaadi.com")).toBe(true);
+    expect(registrableDomain("shop.brand.com.pk")).toBe("brand.com.pk");
+    expect(registrableDomain("www.brand.co.uk")).toBe("brand.co.uk");
+    expect(sameRegistrableDomain("brand.com", "brand.co.uk")).toBe(false);
+  });
+
+  it("keeps different owners on shared hosting apart", () => {
+    expect(sameRegistrableDomain("a.myshopify.com", "b.myshopify.com")).toBe(false);
+    expect(registrableDomain("store.myshopify.com")).toBe("store.myshopify.com");
+  });
+});
+
+describe("non-Shopify stores (Salesforce Commerce Cloud style)", () => {
+  const links = [
+    { text: "Track order", href: "https://us.khaadi.com/order-track-usa.html" },
+    { text: "Terms", href: "https://us.khaadi.com/terms-condition-usa.html" },
+    { text: "About us", href: "https://us.khaadi.com/aboutus-US.html" },
+    { text: "Cloth care", href: "https://us.khaadi.com/cloth-care.html" },
+    { text: "", href: "https://us.khaadi.com/floral-mint-kurta/2-26-306-A-H1-VG_MULTI.html?source=recommendation", price: true },
+    { text: "Ready to wear", href: "https://us.khaadi.com/ready-to-wear/", nav: true },
+    { text: "Kurta", href: "https://us.khaadi.com/ready-to-wear/essentials/kurta/", nav: true },
+    { text: "Help", href: "https://us.khaadi.com/help", nav: true },
+    { text: "Login", href: "https://us.khaadi.com/on/demandware.store/Sites-Khaadi_US-Site/en_US/Login-OAuthLogin?x=1" },
+  ];
+
+  it("ranks the SKU-style product page first and never an info page", () => {
+    const ranked = rankProductLinks(links, "us.khaadi.com");
+    expect(ranked[0]).toBe("https://us.khaadi.com/floral-mint-kurta/2-26-306-A-H1-VG_MULTI.html");
+    expect(ranked).toHaveLength(1);
+  });
+
+  it("finds category pages from the navigation when the homepage has no products", () => {
+    const listings = rankListingLinks(links, "us.khaadi.com");
+    expect(listings[0]).toBe("https://us.khaadi.com/ready-to-wear/");
+    expect(listings).toContain("https://us.khaadi.com/ready-to-wear/essentials/kurta/");
+    expect(listings.some((u) => /help|demandware|order-track/.test(u))).toBe(false);
+  });
+
+  it("reads prices in rupees and other currencies", () => {
+    for (const t of ["Rs. 2,500", "PKR 4,990", "USD 30.00", "₨ 1,200", "AED 99", "1.299 kr", "€ 45"]) expect(PRICE_TEXT.test(t)).toBe(true);
+    expect(PRICE_TEXT.test("New arrivals")).toBe(false);
+  });
+
+  it("detects Salesforce Commerce Cloud", () => {
+    expect(detectPlatform(["https://us.khaadi.com/on/demandware.static/Sites-Khaadi_US-Site/-/en_US/v1/js/main.js"])).toBe("salesforce");
+  });
+
+  it("plans the size step the built-in picker runs, and ignores wishlist buttons", () => {
+    const page = { url: "https://us.khaadi.com/floral-mint-kurta/2-26-306-A-H1-VG_MULTI.html", title: "", links: [{ text: "Bag", href: "https://us.khaadi.com/cart" }], forms: [], platformHints: [] };
+    const plans = planJourneysHeuristic({
+      hostname: "us.khaadi.com",
+      cmpDetected: null,
+      platform: "salesforce",
+      home: { ...page, url: "https://us.khaadi.com/", buttons: [] },
+      product: { ...page, buttons: ["Add to Wishlist", "Add to Bag"], productForm: { submitText: "Add to Bag", hasVariantPicker: true, variantLabel: "size" } },
+      leadPage: null,
+    });
+    expect(plans[0]!.steps).toEqual(["Select the first available size", "Click the Add to Bag button", "Open the cart", "Click the Checkout button"]);
+    expect(FIRST_AVAILABLE_OPTION_STEP.test(plans[0]!.steps[0]!)).toBe(true);
+    expect(FIRST_AVAILABLE_OPTION_STEP.test("Select size M")).toBe(false);
+
+    const noForm = planJourneysHeuristic({
+      hostname: "us.khaadi.com",
+      cmpDetected: null,
+      platform: "unknown",
+      home: { ...page, url: "https://us.khaadi.com/", buttons: [] },
+      product: { ...page, buttons: ["Add to Wishlist", "Add to Bag — Rs. 2,500"] },
+      leadPage: null,
+    });
+    expect(noForm[0]!.steps[0]).toBe("Click the Add to Bag button");
+  });
+});

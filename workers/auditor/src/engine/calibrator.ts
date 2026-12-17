@@ -1,4 +1,10 @@
-import { DEFAULT_BROWSER_USER_AGENT } from "@signalguard/core";
+import {
+  BUILTIN_FIRST_AVAILABLE_OPTION,
+  DEFAULT_BROWSER_USER_AGENT,
+  FIRST_AVAILABLE_OPTION_STEP,
+  resolveSelectorByRules,
+  type RuleDomNode,
+} from "@signalguard/core";
 import type { Browser } from "playwright";
 import { installEvaluateShim } from "./browser-shim.ts";
 import {
@@ -10,9 +16,22 @@ import {
 } from "@signalguard/core";
 import { resolveSelectorWithGpt, type CompiledSelector } from "./ai-selectors.ts";
 import { extractPrunedInteractiveDom } from "./dom-extractor.ts";
-import { performAction, type JourneyStep } from "./journey-runner.ts";
+import { explainActionError, performAction, type JourneyStep } from "./journey-runner.ts";
+import { OptionsSoldOutError } from "./option-picker.ts";
+import { dismissInterstitials } from "./interstitials.ts";
 
 export const MAX_CALIBRATION_STEPS = 6;
+/** Pruned DOM sent to the selector model. Step-relevant elements come first, so 8k is plenty and stays inside free-tier token limits. */
+export const SELECTOR_DOM_CHARS = 8_000;
+
+/** The rule-based pick for a step, from the same pruned DOM the model saw. */
+export function ruleSelectorFor(instruction: string, prunedDomJson: string): CompiledSelector | null {
+  try {
+    return resolveSelectorByRules(instruction, JSON.parse(prunedDomJson) as RuleDomNode[]);
+  } catch {
+    return null;
+  }
+}
 
 export interface CalibrationInput {
   startUrl: string;
@@ -30,6 +49,41 @@ export interface CalibrationResult {
   failed_step: { order: number; instruction: string; reason: string } | null;
   final_url: string | null;
   duration_ms: number;
+  /** What the page looked like when a step couldn't be resolved, for support and debugging. */
+  diagnostics?: StepDiagnostics;
+}
+
+export interface StepDiagnostics {
+  dom_nodes: number;
+  dom_preview: string[];
+  model: "answered" | "no_answer" | "not_configured";
+  open_dialogs: string[];
+}
+
+async function openDialogs(page: import("playwright").Page): Promise<string[]> {
+  return page
+    .evaluate(() =>
+      Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open], .modal.show'))
+        .filter((d) => {
+          const r = d.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && getComputedStyle(d).visibility !== "hidden";
+        })
+        .slice(0, 4)
+        .map((d) => `${d.tagName.toLowerCase()}${d.id ? `#${d.id}` : ""}: ${((d as HTMLElement).innerText || "").replace(/\s+/g, " ").trim().slice(0, 90)}`)
+    )
+    .catch(() => []);
+}
+
+function domPreview(prunedDomJson: string): { count: number; preview: string[] } {
+  try {
+    const nodes = JSON.parse(prunedDomJson) as { tag: string; text?: string; ariaLabel?: string; href?: string; cssPath: string }[];
+    return {
+      count: nodes.length,
+      preview: nodes.slice(0, 8).map((n) => `${n.tag} "${(n.text || n.ariaLabel || "").slice(0, 30)}"${n.href ? ` ${n.href}` : ""} → ${n.cssPath.slice(0, 60)}`),
+    };
+  } catch {
+    return { count: 0, preview: [] };
+  }
 }
 
 /** Overridable for tests only (never from request input). */
@@ -66,6 +120,7 @@ export async function calibrateJourney(
   const compiled: CalibrationResult["compiled_steps"] = [];
   let active = 0;
 
+  let diagnostics: StepDiagnostics | undefined;
   const done = (status: CalibrationResult["status"], failed: CalibrationResult["failed_step"], finalUrl: string | null): CalibrationResult => ({
     status,
     compiled_steps: compiled,
@@ -73,6 +128,7 @@ export async function calibrateJourney(
     failed_step: failed,
     final_url: finalUrl,
     duration_ms: Date.now() - startedAt,
+    ...(diagnostics ? { diagnostics } : {}),
   });
 
   let target: URL;
@@ -122,10 +178,36 @@ export async function calibrateJourney(
       const instruction = instructions[i]!;
       active = order;
       stepEvents[order] = [];
+      // Close newsletter and discount popups first, so they neither hide the element nor swallow the click.
+      await dismissInterstitials(page);
 
-      const dom = await extractPrunedInteractiveDom(page, 12_000);
-      const sel = await deps.resolveSelector(instruction, dom);
+      // "Select the first available size" runs SignalGuard's own option picker on every run.
+      const builtin = FIRST_AVAILABLE_OPTION_STEP.test(instruction);
+      let dom = builtin ? "[]" : await extractPrunedInteractiveDom(page, SELECTOR_DOM_CHARS, instruction);
+      // The model first; when it is unavailable or finds nothing, the element whose own words match the step.
+      let ruled = builtin ? null : ruleSelectorFor(instruction, dom);
+      let modelPick = builtin ? null : await deps.resolveSelector(instruction, dom);
+      if (!builtin && !modelPick && !ruled) {
+        // The page may still be updating (a mini-cart re-rendering after Add to bag): look once more.
+        await page.waitForTimeout(2_000);
+        dom = await extractPrunedInteractiveDom(page, SELECTOR_DOM_CHARS, instruction);
+        ruled = ruleSelectorFor(instruction, dom);
+        modelPick = ruled ? null : await deps.resolveSelector(instruction, dom);
+      }
+      const sel: CompiledSelector | null = builtin
+        ? { action: "click", primary_selector: BUILTIN_FIRST_AVAILABLE_OPTION, fallback_selector: BUILTIN_FIRST_AVAILABLE_OPTION, input_value: null, confidence: "high" }
+        : modelPick ?? ruled;
+      const diagnose = async () => {
+        const { count, preview } = domPreview(dom);
+        diagnostics = {
+          dom_nodes: count,
+          dom_preview: preview,
+          model: input.llm ? (modelPick ? "answered" : "no_answer") : "not_configured",
+          open_dialogs: await openDialogs(page),
+        };
+      };
       if (!sel) {
+        await diagnose();
         return done("step_failed", { order, instruction, reason: "Could not find a matching element on the page." }, page.url());
       }
       const step: JourneyStep = {
@@ -136,14 +218,35 @@ export async function calibrateJourney(
         fallback_selector: sel.fallback_selector,
         input_value: sel.input_value,
       };
-      try {
+      if (builtin) {
+        try {
+          await performAction(page, step, step.primary_selector);
+        } catch (err) {
+          const reason =
+            err instanceof OptionsSoldOutError
+              ? `${err.message} Use an in-stock product as the start URL.`
+              : "No size or option picker was found on this page. Remove this step if the product has no options.";
+          compiled.push({ ...step, confidence: sel.confidence });
+          return done("step_failed", { order, instruction, reason }, page.url());
+        }
+      } else try {
         await performAction(page, step, step.primary_selector);
       } catch {
         try {
           await performAction(page, step, step.fallback_selector);
         } catch (err) {
-          compiled.push({ ...step, confidence: sel.confidence });
-          return done("step_failed", { order, instruction, reason: `Element found but the ${sel.action} failed: ${err instanceof Error ? err.message.split("\n")[0] : "unknown error"}` }, page.url());
+          // The model's pick didn't work: try the rule-based pick before giving up.
+          const alt = ruled && ruled.primary_selector !== step.primary_selector && ruled.primary_selector !== step.fallback_selector ? ruled : null;
+          const altStep: JourneyStep | null = alt
+            ? { ...step, action: alt.action, primary_selector: alt.primary_selector, fallback_selector: alt.fallback_selector, input_value: alt.input_value }
+            : null;
+          const altWorked = altStep ? await performAction(page, altStep, altStep.primary_selector).then(() => true, () => false) : false;
+          if (!altStep || !altWorked) {
+            await diagnose();
+            compiled.push({ ...step, confidence: sel.confidence });
+            return done("step_failed", { order, instruction, reason: `The ${sel.action} on ${sel.primary_selector} failed. ${explainActionError(err)}` }, page.url());
+          }
+          Object.assign(step, altStep);
         }
       }
       compiled.push({ ...step, confidence: sel.confidence });

@@ -8,6 +8,19 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.3.1",
+    date: "17 December 2026",
+    title: "Journey planning that works on more stores",
+    changes: [
+      "Scan site & plan follows a store's country redirect (pk.example.com to us.example.com), explains it, and offers to add the site you landed on as its own domain with the plan ready.",
+      "Product pages are found on stores that aren't built like Shopify, such as Salesforce Commerce Cloud: the scan reads product data and follows category pages when the homepage links to no products.",
+      "A new built-in step, \"Select the first available size\", picks the first in-stock size or colour on every run, including pickers drawn over hidden radio buttons.",
+      "Newsletter, discount and country popups are closed before each step. Cookie banners and cart drawers are left alone.",
+      "Steps still resolve when the AI is rate-limited or unavailable, by matching the step's words to the page.",
+      "A failed step now says why: covered by a popup, button still disabled, or no matching element.",
+    ],
+  },
+  {
     version: "1.3",
     date: "17 December 2026",
     title: "Help center, saved reports and fairer scores outside the EU",

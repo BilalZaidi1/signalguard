@@ -44,7 +44,8 @@ export async function resolveSelectorWithGpt(
   const systemPrompt = [
     "You are a Playwright DOM selector compiler for SignalGuard synthetic monitoring.",
     "Given a natural-language user action and a pruned JSON array of visible interactive DOM nodes, output the most resilient CSS or Playwright locator.",
-    "Prefer stable attributes (#id, [data-testid], [name], [aria-label]) over brittle utility classes.",
+    "Prefer stable attributes (#id, [data-testid], [name], a[href], [aria-label]) over brittle utility classes; each node's cssPath is a selector known to match it.",
+    "Never use text or attribute values that change between visits, such as item counts ('Cart 1 Items'), prices or dates.",
     "Never invent selectors that do not match an element in the provided DOM array.",
   ].join(" ");
 

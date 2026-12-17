@@ -72,7 +72,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
     .filter((s) => Number.isFinite(s.order))
     .sort((a, b) => a.order - b.order);
   const consoleErrors = (consent.console_errors ?? []).filter((e) => typeof e === "string");
-  const unreachable = consoleErrors.map((e) => /JOURNEY_STEP_UNREACHABLE: step (\d+)/.exec(e)).find(Boolean);
+  const unreachable = consoleErrors.map((e) => /JOURNEY_STEP_UNREACHABLE: step (\d+)(?:: (.+))?/.exec(e)).find(Boolean);
   const expired = consoleErrors.some((e) => e.startsWith("RUN_EXPIRED"));
   const heals = (Array.isArray(run.selector_heal_log) ? run.selector_heal_log : []) as HealRecord[];
   const inFlight = IN_FLIGHT.has(run.status) || run.awaiting_confirmation;
@@ -127,6 +127,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
             runType={run.run_type}
             createdAt={run.created_at}
             unreachableStep={unreachable ? Number(unreachable[1]) : null}
+            unreachableReason={unreachable?.[2] ?? null}
             expired={expired}
             stepLabel={stepLabel}
             domainId={domain?.id ?? null}
@@ -248,6 +249,7 @@ function Explanation(props: {
   runType: string;
   createdAt: string;
   unreachableStep: number | null;
+  unreachableReason: string | null;
   expired: boolean;
   stepLabel: (order: number) => string;
   domainId: string | null;
@@ -303,7 +305,9 @@ function Explanation(props: {
       }
       return props.unreachableStep != null ? (
         <p>
-          Step {props.unreachableStep} (“{props.stepLabel(props.unreachableStep)}”) couldn't be found on the page, even after automatic selector repair. The page has probably been redesigned. Build a new journey with <strong>Scan site &amp; plan</strong> and delete this one, or check that the page still works.
+          Step {props.unreachableStep} (“{props.stepLabel(props.unreachableStep)}”) couldn't be completed, even after automatic selector repair.{" "}
+          {props.unreachableReason ? `${props.unreachableReason} ` : "The page has probably been redesigned. "}
+          Build a new journey with <strong>Scan site &amp; plan</strong> and delete this one, or check that the page still works.
         </p>
       ) : (
         <p>The browser hit an error before the journey finished, so this run says nothing about your tracking. The next scheduled run tries again.</p>

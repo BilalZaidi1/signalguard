@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { SuggestedAssertion } from "@signalguard/core";
-import { saveJourney } from "@/app/dashboard/actions";
+import { openDomainForPlan, saveJourney } from "@/app/dashboard/actions";
+import { describeSelector } from "@/lib/steps";
 import { Badge, inputClass, primaryButton, secondaryButton } from "./ui";
 
 interface CompiledStep {
@@ -54,8 +55,18 @@ interface SiteScanResponse {
   plans: PlannedJourney[];
   plan_source: "ai" | "rules";
   message: string | null;
+  /** The start URL sent the browser to another host (a country store); the crawl continued there. */
+  redirect?: { from: string; to: string; same_site: boolean } | null;
+  /** Plans found on that other host: usable once it is added as its own domain. */
+  offsite_plans?: PlannedJourney[];
+  redirect_domain_id?: string | null;
+  can_add_domain?: boolean;
   error?: { message: string };
 }
+
+/** Carries a plan from a scan that landed on another host to that host's journey builder. */
+const HANDOFF_KEY = "sg:plan-handoff";
+
 
 const SCAN_STAGES = [
   "Opening the homepage in a clean browser",
@@ -71,6 +82,8 @@ const PLATFORM_LABEL: Record<string, string> = {
   woocommerce: "WooCommerce",
   magento: "Magento",
   bigcommerce: "BigCommerce",
+  salesforce: "Salesforce Commerce Cloud",
+  prestashop: "PrestaShop",
   wix: "Wix",
   squarespace: "Squarespace",
   unknown: "Custom platform",
@@ -98,6 +111,43 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
   const [scan, setScan] = useState<SiteScanResponse | null>(null);
   const [scanError, setScanError] = useState("");
   const [appliedPlan, setAppliedPlan] = useState<number | null>(null);
+  const [moving, setMoving] = useState<number | null>(null);
+  const [moveError, setMoveError] = useState("");
+  const [handoffNote, setHandoffNote] = useState("");
+
+  // A plan carried over from a scan that landed on this host from another domain's page.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(HANDOFF_KEY);
+      if (!raw) return;
+      const h = JSON.parse(raw) as { hostname: string; from: string; plan: PlannedJourney };
+      if (h.hostname !== hostname) return;
+      sessionStorage.removeItem(HANDOFF_KEY);
+      if (new URL(h.plan.start_url).hostname.toLowerCase() !== hostname) return;
+      setName(h.plan.name);
+      setStartUrl(h.plan.start_url);
+      setSteps(h.plan.steps.slice(0, 6));
+      setHandoffNote(`Planned by the scan of ${h.from}, which sent SignalGuard's browser here. Run a calibration to check the steps.`);
+    } catch {
+      // A malformed or stale hand-off is simply ignored.
+    }
+  }, [hostname]);
+
+  async function usePlanOnLandedHost(i: number) {
+    const plan = scan?.offsite_plans?.[i];
+    const redirect = scan?.redirect;
+    if (!plan || !redirect) return;
+    setMoving(i);
+    setMoveError("");
+    const r = await openDomainForPlan(redirect.to);
+    if (!r.ok || !r.domainId) {
+      setMoveError(r.message);
+      setMoving(null);
+      return;
+    }
+    sessionStorage.setItem(HANDOFF_KEY, JSON.stringify({ hostname: redirect.to, from: redirect.from, plan }));
+    router.push(`/dashboard/domains/${r.domainId}/journeys/new`);
+  }
 
   async function scanSite() {
     setScanning(true);
@@ -237,39 +287,37 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
               <span className="rounded-full bg-white/15 px-3 py-1">{scan.pages_visited.length} page{scan.pages_visited.length === 1 ? "" : "s"} read</span>
               <span className="rounded-full bg-white/15 px-3 py-1">{scan.plan_source === "ai" ? "Planned by AI" : "Planned by rules"}</span>
             </div>
-            {scan.plans.length === 0 ? (
-              <p className="rounded-[14px] bg-white/15 px-4 py-3 text-[14px]">{scan.message}</p>
-            ) : (
+            {scan.redirect && <RedirectNotice scan={scan} hostname={hostname} />}
+            {scan.plans.length > 0 && (
               <div className="grid gap-3 lg:grid-cols-2">
                 {scan.plans.map((plan, i) => (
-                  <article key={`${plan.name}-${i}`} className={`flex flex-col rounded-[18px] bg-surface p-4 text-ink-primary ${appliedPlan === i ? "ring-4 ring-mustard" : ""}`}>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-[16px] font-semibold">{plan.name}</p>
-                        <p className="mt-0.5 truncate font-mono text-[12px] text-ink-tertiary">{plan.start_url.replace(/^https?:\/\//, "")}</p>
-                      </div>
-                      <Badge value={`${plan.confidence} confidence`} tone={plan.confidence === "high" ? "passed" : plan.confidence === "medium" ? "warning" : "critical"} />
-                    </div>
-                    <ol className="mt-3 space-y-1.5">
-                      {plan.steps.map((st, k) => (
-                        <li key={k} className="flex gap-2.5 text-[13px]">
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sage-soft text-[11px] font-semibold text-forest">{k + 1}</span>
-                          {st}
-                        </li>
-                      ))}
-                    </ol>
-                    {plan.notes.length > 0 && (
-                      <ul className="mt-3 space-y-1 text-[12px] text-ink-tertiary">
-                        {plan.notes.map((n) => <li key={n}>· {n}</li>)}
-                      </ul>
-                    )}
-                    <div className="mt-4 flex flex-wrap gap-2 pt-1">
-                      <button type="button" onClick={() => applyPlan(i, true)} disabled={running} className={primaryButton}>Use & calibrate</button>
-                      <button type="button" onClick={() => applyPlan(i)} className={secondaryButton}>{appliedPlan === i ? "Applied — edit below" : "Use this plan"}</button>
-                    </div>
-                  </article>
+                  <PlanCard key={`${plan.name}-${i}`} plan={plan} highlighted={appliedPlan === i}>
+                    <button type="button" onClick={() => applyPlan(i, true)} disabled={running} className={primaryButton}>Use & calibrate</button>
+                    <button type="button" onClick={() => applyPlan(i)} className={secondaryButton}>{appliedPlan === i ? "Applied — edit below" : "Use this plan"}</button>
+                  </PlanCard>
                 ))}
               </div>
+            )}
+            {(scan.offsite_plans?.length ?? 0) > 0 && scan.redirect && (
+              <div className="grid gap-3 lg:grid-cols-2">
+                {scan.offsite_plans!.map((plan, i) => (
+                  <PlanCard key={`offsite-${plan.name}-${i}`} plan={plan} highlighted={false}>
+                    {scan.redirect_domain_id || scan.can_add_domain ? (
+                      <button type="button" onClick={() => usePlanOnLandedHost(i)} disabled={moving !== null} className={primaryButton}>
+                        {moving === i ? "Opening…" : `${scan.redirect_domain_id ? "Open" : "Add"} ${scan.redirect!.to} & use this plan`}
+                      </button>
+                    ) : (
+                      <p className="text-[12px] text-ink-tertiary">Ask a workspace admin to add {scan.redirect!.to} as a domain, then scan it.</p>
+                    )}
+                  </PlanCard>
+                ))}
+              </div>
+            )}
+            {moveError && <p role="alert" className="rounded-[14px] bg-white/15 px-4 py-3 text-[14px]">{moveError}</p>}
+            {scan.plans.length === 0 && (scan.offsite_plans?.length ?? 0) === 0 && (
+              <p className="rounded-[14px] bg-white/15 px-4 py-3 text-[14px]">
+                {scan.message ?? "No product page or form with an email field was found. Enter an in-stock product URL and the steps yourself."}
+              </p>
             )}
           </div>
         )}
@@ -278,6 +326,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
     <div className="grid gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       {/* Left: plain-English definition */}
       <section className="space-y-5 rounded-[18px] border border-border-hairline bg-surface p-5">
+        {handoffNote && <p className="rounded-[14px] bg-sage-soft px-4 py-3 text-[13px] text-forest">{handoffNote}</p>}
         <div>
           <label className="mb-1.5 block text-[13px] font-medium" htmlFor="j-name">Journey name</label>
           <input id="j-name" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />
@@ -375,7 +424,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
                       </div>
                       {step && (
                         <p className="mt-1 truncate font-mono text-[12px] text-ink-tertiary">
-                          {step.action} {step.action === "navigate" ? step.input_value : step.primary_selector}
+                          {step.action} {step.action === "navigate" ? step.input_value : describeSelector(step.primary_selector)}
                           {step.action === "fill" && step.input_value ? ` ← "${step.input_value}"` : ""}
                         </p>
                       )}
@@ -439,6 +488,62 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
         )}
       </section>
     </div>
+    </div>
+  );
+}
+
+function PlanCard({ plan, highlighted, children }: { plan: PlannedJourney; highlighted: boolean; children: React.ReactNode }) {
+  return (
+    <article className={`flex flex-col rounded-[18px] bg-surface p-4 text-ink-primary ${highlighted ? "ring-4 ring-mustard" : ""}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[16px] font-semibold">{plan.name}</p>
+          <p className="mt-0.5 truncate font-mono text-[12px] text-ink-tertiary">{plan.start_url.replace(/^https?:\/\//, "")}</p>
+        </div>
+        <Badge value={`${plan.confidence} confidence`} tone={plan.confidence === "high" ? "passed" : plan.confidence === "medium" ? "warning" : "critical"} />
+      </div>
+      <ol className="mt-3 space-y-1.5">
+        {plan.steps.map((st, k) => (
+          <li key={k} className="flex gap-2.5 text-[13px]">
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sage-soft text-[11px] font-semibold text-forest">{k + 1}</span>
+            {st}
+          </li>
+        ))}
+      </ol>
+      {plan.notes.length > 0 && (
+        <ul className="mt-3 space-y-1 text-[12px] text-ink-tertiary">
+          {plan.notes.map((n) => <li key={n}>· {n}</li>)}
+        </ul>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2 pt-1">{children}</div>
+    </article>
+  );
+}
+
+/** Explains a scan that landed on another host, and what the user can do about it. */
+function RedirectNotice({ scan, hostname }: { scan: SiteScanResponse; hostname: string }) {
+  const r = scan.redirect!;
+  const base = hostname.replace(/^www\./, "");
+  const outside = !(r.to === hostname || r.to === base || r.to.endsWith(`.${base}`));
+  return (
+    <div className="rounded-[14px] bg-white/15 px-4 py-3 text-[14px]">
+      <p className="font-semibold">
+        {r.from} sent SignalGuard&apos;s browser to {r.to}.
+      </p>
+      {!outside ? (
+        <p className="mt-1 text-white/85">The journeys below run on {r.to}, which is part of {hostname}.</p>
+      ) : r.same_site ? (
+        <p className="mt-1 text-white/85">
+          This usually means the store picks a country site by visitor location. SignalGuard&apos;s browsers can&apos;t choose a country yet, so runs on {r.from} would land on {r.to} too.
+          {(scan.offsite_plans?.length ?? 0) > 0 ? ` To monitor ${r.to}, add it as its own domain with a plan below.` : ""} To monitor {r.from} itself, its developers can exempt SignalGuard
+          from the redirect using the allowlist header under Bot protection on this domain&apos;s page.
+        </p>
+      ) : (
+        <p className="mt-1 text-white/85">
+          That&apos;s a different site, so journeys for it can&apos;t run under {r.from}.
+          {(scan.offsite_plans?.length ?? 0) > 0 ? ` To monitor ${r.to}, add it as its own domain with a plan below.` : ""}
+        </p>
+      )}
     </div>
   );
 }

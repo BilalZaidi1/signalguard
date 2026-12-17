@@ -104,6 +104,25 @@ export async function addDomain(_: ActionState, formData: FormData): Promise<Act
   return { ok: true, message: `${hostname} added. Open it to build its checkout journey.` };
 }
 
+/**
+ * For a scan that landed on another host (a country store): returns that host's domain in
+ * this workspace, adding it first when needed, so the planned journey can be built there.
+ */
+export async function openDomainForPlan(hostnameInput: string): Promise<{ ok: boolean; message: string; domainId?: string }> {
+  const ctx = await getWorkspaceContext();
+  if (!ctx.can("journeys.manage")) return { ok: false, message: deniedMessage("journeys.manage") };
+  const hostname = normalizeHostname(hostnameInput);
+  if (!hostname) return { ok: false, message: "That isn't a valid public domain." };
+  const { data: existing } = await ctx.supabase.from("domains").select("id").eq("workspace_id", ctx.workspace.id).eq("hostname", hostname).maybeSingle();
+  if (existing) return { ok: true, message: "", domainId: existing.id };
+  if (!ctx.can("domains.manage")) return { ok: false, message: deniedMessage("domains.manage") };
+  const { data, error } = await ctx.supabase.from("domains").insert({ workspace_id: ctx.workspace.id, hostname }).select("id").single();
+  if (error || !data) return { ok: false, message: friendlyDbError(error?.message ?? "") };
+  await track("domain_added", { workspaceId: ctx.workspace.id, properties: { plan: ctx.workspace.plan_tier, source: "scan_redirect" } });
+  revalidatePath("/dashboard");
+  return { ok: true, message: `${hostname} added.`, domainId: data.id };
+}
+
 export async function deleteDomain(formData: FormData) {
   const ctx = await getWorkspaceContext();
   if (!ctx.can("domains.delete")) throw new Error(deniedMessage("domains.delete"));

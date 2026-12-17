@@ -16,6 +16,14 @@ const BodySchema = z.object({
   start_url: z.string().url().max(2000).optional(),
 });
 
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 function fail(code: string, message: string, status: number) {
   return NextResponse.json({ error: { code, message } }, { status });
 }
@@ -38,7 +46,8 @@ export async function POST(req: NextRequest) {
     .eq("id", parsed.data.domain_id)
     .maybeSingle();
   if (!domain) return fail("NOT_FOUND", "Domain not found.", 404);
-  if (!(await permissionsInWorkspace(supabase, user.id, domain.workspace_id)).includes("journeys.manage")) {
+  const permissions = await permissionsInWorkspace(supabase, user.id, domain.workspace_id);
+  if (!permissions.includes("journeys.manage")) {
     return fail("FORBIDDEN", deniedMessage("journeys.manage"), 403);
   }
 
@@ -80,10 +89,35 @@ export async function POST(req: NextRequest) {
     }
     if (res.status === 503) return fail("BROWSER_BUSY", "All scan browsers are busy right now. Try again in a minute.", 503);
     if (!res.ok) return fail("WORKER_ERROR", `The browser worker returned HTTP ${res.status}.`, 502);
-    const result = (await res.json()) as { plans?: { start_url: string }[] } & Record<string, unknown>;
-    // Defence in depth: never hand the builder a start URL outside the domain.
-    result.plans = (result.plans ?? []).filter((p) => urlBelongsToDomain(p.start_url, domain.hostname));
-    return NextResponse.json(result);
+    const result = (await res.json()) as {
+      plans?: { start_url: string }[];
+      redirect?: { from: string; to: string; same_site: boolean } | null;
+    } & Record<string, unknown>;
+    const plans = result.plans ?? [];
+    // Defence in depth: the builder only gets start URLs on this domain…
+    const inDomain = plans.filter((p) => urlBelongsToDomain(p.start_url, domain.hostname));
+    // …plus, when the site sent the browser to another host (a country store), the plans found
+    // there, which the user can take to that host as its own domain.
+    const redirectTo = result.redirect?.to?.toLowerCase() ?? null;
+    const landedOutside = Boolean(redirectTo && !urlBelongsToDomain(`https://${redirectTo}/`, domain.hostname));
+    const offsite = landedOutside ? plans.filter((p) => hostOf(p.start_url) === redirectTo) : [];
+    let redirectDomainId: string | null = null;
+    if (landedOutside && redirectTo) {
+      const { data: existing } = await supabase
+        .from("domains")
+        .select("id")
+        .eq("workspace_id", domain.workspace_id)
+        .eq("hostname", redirectTo)
+        .maybeSingle();
+      redirectDomainId = existing?.id ?? null;
+    }
+    return NextResponse.json({
+      ...result,
+      plans: inDomain,
+      offsite_plans: offsite,
+      redirect_domain_id: redirectDomainId,
+      can_add_domain: permissions.includes("domains.manage"),
+    });
   } catch {
     return fail("WORKER_TIMEOUT", "The site scan did not finish in time. Try again, or enter the steps yourself.", 504);
   }
