@@ -365,7 +365,7 @@ export async function scanSiteForJourneys(
         // A product page can redirect to a bot wall too; stop reading pages that aren't the store's.
         if (await detectBotWall(page, null)) continue;
         const p = await readPageSettled(page).catch(() => null);
-        if (!p) continue;
+        if (!p || !/^https?:/i.test(p.url)) continue;
         const ok = looksLikeProduct(p);
         if (ok && p.soldOut) soldOutSeen++;
         visited.push({ kind: ok ? "product" : "other", url: p.url, title: p.title });
@@ -420,7 +420,7 @@ export async function scanSiteForJourneys(
         tried.add(listingUrl);
         if (!(await open(listingUrl).then(() => true, () => false))) continue;
         const listPage = await readPageSettled(page).catch(() => null);
-        if (!listPage) continue;
+        if (!listPage || !/^https?:/i.test(listPage.url)) continue;
         visited.push({ kind: "listing", url: listPage.url, title: listPage.title });
         product = await tryProducts(rankProductLinks(listPage.links, crawlHost), 2);
         if (product) break;
@@ -442,9 +442,11 @@ export async function scanSiteForJourneys(
         }
       });
       if (leadLink && !tried.has(leadLink.href)) {
+        // A slow page is still read; one that failed to open shows the browser's own error page
+        // (chrome-error://), which is skipped.
         await open(leadLink.href).catch(() => null);
         const p = await readPageSettled(page).catch(() => null);
-        if (p) {
+        if (p && /^https?:/i.test(p.url)) {
           visited.push({ kind: "lead", url: p.url, title: p.title });
           if (findLeadForm(p)) leadPage = p;
         }
