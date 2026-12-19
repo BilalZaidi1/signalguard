@@ -51,7 +51,7 @@ interface StoreResult {
 
 /** The first checkout page in most languages and platforms. */
 const CHECKOUT_URL =
-  /check-?outs?\b|\/kasse|\/commande|\/pedido|\/cassa|afrekenen|\/bestellen|zamowienie|kassa|\/onepage|\/order(s)?\/|\/payment|\/secure|cart\/checkout|\/checkout|COCustomer|COShipping|COPlaceOrder|\/(de|en|fr)?\/?login\?.*checkout/i;
+  /check-?outs?\b|\/kasse|[/-](til|till|zur|naar)-kass(en|an|a|e)\b|\/commande|\/pedido|\/cassa|afrekenen|\/bestellen|zamowienie|kassa|\/onepage|\/order(s)?\/|\/payment|\/secure|cart\/checkout|\/checkout|COCustomer|COShipping|COPlaceOrder|\/(de|en|fr)?\/?login\?.*checkout/i;
 
 function arg(name: string): string | null {
   const i = process.argv.indexOf(`--${name}`);

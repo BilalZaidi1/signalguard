@@ -62,6 +62,8 @@ type PageExtras = {
   soldOut: boolean;
   /** Structured data marks the page as a list of products (a category page), not one product. */
   listing: boolean;
+  /** The journey's own finder sees one usable Add to cart button (or a size picker in front of it), not a set's several. */
+  addUsable: boolean;
 };
 
 /** Reads links, buttons, forms, product signals and platform hints from the current page. */
@@ -195,6 +197,8 @@ async function readPage(page: Page): Promise<ScannedPage & PageExtras> {
     classicForm: data.classicForm,
     soldOut: Boolean(add?.found && add.soldOut) || allOptionsSoldOut || (!add?.found && data.isProduct && (await notifyMeShown(page))),
     listing: data.listing,
+    // Three or more main buttons: an outfit or a set of products, each needing its own choices.
+    addUsable: Boolean((add?.found || add?.needsOption || productForm?.hasVariantPicker) && (add?.count ?? 0) <= 2),
   };
 }
 
@@ -341,6 +345,8 @@ export async function scanSiteForJourneys(
 
     const tried = new Set<string>([home.url]);
     let soldOutSeen = 0;
+    /** A product page with no Add to cart button in sight (a bundle builder, a button only in a popup): a last resort. */
+    let fallbackProduct: (ScannedPage & PageExtras) | null = null;
     /** Opens candidates in rank order and returns the first in-stock product page. */
     const tryProducts = async (urls: string[], max: number): Promise<(ScannedPage & PageExtras) | null> => {
       for (const url of urls.filter((u) => !tried.has(u)).slice(0, max)) {
@@ -354,7 +360,10 @@ export async function scanSiteForJourneys(
         const ok = looksLikeProduct(p);
         if (ok && p.soldOut) soldOutSeen++;
         visited.push({ kind: ok ? "product" : "other", url: p.url, title: p.title });
-        if (ok && !p.soldOut) return p;
+        if (ok && !p.soldOut) {
+          if (p.addUsable) return p;
+          fallbackProduct ??= p;
+        }
       }
       return null;
     };
@@ -398,7 +407,8 @@ export async function scanSiteForJourneys(
       }
     }
 
-    if (!product && homeIsProduct) product = home;
+    if (!product && homeIsProduct && home.addUsable) product = home;
+    if (!product) product = fallbackProduct ?? (homeIsProduct ? home : null);
 
     // Lead page: only look further when the homepage has no email form.
     let leadPage: ScannedPage | null = null;

@@ -258,6 +258,8 @@ export const SOLD_OUT_SOURCE = alt([
 /** An empty cart page or drawer. */
 export const EMPTY_CART_SOURCE = alt([
   "(your |the )?(shopping )?(cart|bag|basket) is (currently )?empty", "you have no items in your (shopping )?(cart|bag|basket)",
+  "there are no (items|products) in your (shopping )?(cart|bag|basket)", "no (items|products) in (your |the )?(shopping )?(cart|bag|basket)", "nothing in your (cart|bag|basket)",
+  "keine artikel (in deinem|in ihrem|im) warenkorb",
   "(ihr |dein )?warenkorb ist (noch )?leer", "votre panier est vide", "(tu|el) carrito está vacío", "(tu|la) cesta está vacía",
   "il (tuo )?carrello è vuoto", "(je|uw) winkel(wagen|mand) is leeg", "(twój )?koszyk jest pusty", "(din )?varukorg(en)? är tom",
   "(din )?(indkøbs)?kurv(en)? er tom", "handlekurven (din )?er tom", "ostoskori(si)? on tyhjä", "(váš )?košík je prázdný",
@@ -286,8 +288,8 @@ export const CHOOSE_OPTION_SOURCE = `^(${alt([
   "(choisi(r|ssez)|sélectionne(r|z)?) (une |la |votre |ta )?(taille|couleur|pointure|option)",
   "(selecciona|seleccione|elige|elija|escoge) (una |la |tu |su )?(talla|color|opción|medida)",
   "(seleziona|scegli) (una |la |il )?(taglia|colore|misura|opzione)",
-  "(kies|selecteer) (een |je |uw )?(maat|kleur|optie)", "wybierz (rozmiar|kolor|wariant)", "välj (storlek|färg)", "vælg (størrelse|farve)",
-  "velg (størrelse|farge)", "valitse (koko|väri)", "vyberte (velikost|barvu)", "(selecione|escolha) (o |um |a )?(tamanho|cor)",
+  "(kies|selecteer) (een |je |uw )?(maat|kleur|optie)", "wybierz (rozmiar|kolor|wariant)", "välj (en |din )?(storlek|färg|variant|smak)", "vælg (en |din )?(størrelse|farve|variant|smag)", "velg (en |din )?(størrelse|farge|variant|smak)", "valitse (koko|väri|vaihtoehto|maku)",
+  "vyberte (velikost|barvu)", "(selecione|escolha) (o |um |a )?(tamanho|cor)",
   "(beden|renk) seç", "выберите (размер|цвет)", "اختر (المقاس|اللون)", "サイズを選択", "选择(尺码|尺寸|颜色)", "사이즈 선택",
 ])})`;
 export const CHOOSE_OPTION = new RegExp(CHOOSE_OPTION_SOURCE, "iu");

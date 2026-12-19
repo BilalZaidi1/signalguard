@@ -118,11 +118,28 @@ export function addToCartInPage(arg: AddFinderArgs): AddButtonInfo {
     '[class*="quickview" i]', '[class*="quick-add" i]', '[class*="quickadd" i]', '[class*="quick-shop" i]', '[class*="quickshop" i]',
     '[class*="mini-cart" i]', '[class*="minicart" i]', '[class*="cart-drawer" i]', '[id*="cart-drawer" i]', '[id*="CartDrawer"]',
     "cart-drawer", '[class*="side-cart" i]', '[class*="sidecart" i]', '[class*="carousel" i]', '[class*="you-may" i]',
-    '[class*="complete-the-look" i]', '[class*="shop-the-look" i]', '[class*="product-grid" i]', '[class*="product-list" i]',
+    '[class*="complete-the-look" i]', '[class*="shop-the-look" i]',
   ].join(", ");
+  // Grid or list classes name recommendation grids, but also product pages laid out as a CSS grid
+  // (Thomann): they exclude only when they hold several products.
+  const GRIDLIKE = '[class*="product-grid" i], [class*="product-list" i]';
+  const CARD = '[class*="product-card" i], [class*="product-tile" i], [class*="productcard" i], [class*="producttile" i], [class*="product-item" i]';
+  const severalProducts = (a: Element) => {
+    if (a.querySelectorAll(CARD).length >= 2) return true;
+    let adds = 0;
+    for (const b of Array.from(a.querySelectorAll('button, input[type="submit"], [role="button"]'))) {
+      const r = (b as HTMLElement).getBoundingClientRect();
+      if (r.width <= 4 || r.height <= 4) continue;
+      const t = ((b as HTMLElement).innerText || (b as HTMLInputElement).value || b.getAttribute("aria-label") || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+      if (ADD.test(t) && ++adds >= 2) return true;
+    }
+    return false;
+  };
   /** Inside an excluded area. The page root never counts: stores put words like "carousel" in <html> and <body> classes. */
   const excluded = (el: Element) => {
-    for (let a: Element | null = el; a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (a.matches(EXCLUDED)) return true;
+    for (let a: Element | null = el; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      if (a.matches(EXCLUDED) || (a.matches(GRIDLIKE) && severalProducts(a))) return true;
+    }
     return false;
   };
   const PLATFORM = [
@@ -168,11 +185,19 @@ export function addToCartInPage(arg: AddFinderArgs): AddButtonInfo {
     (el as HTMLButtonElement).disabled === true ||
     el.getAttribute("aria-disabled") === "true" ||
     el.getAttribute("data-disabled") === "true" ||
-    /(^|\s)(is-)?disabled(\s|$)/.test(typeof (el as HTMLElement).className === "string" ? (el as HTMLElement).className : "");
+    /(^|\s)([\w-]*[-_])?disabled(\s|$)/i.test(typeof (el as HTMLElement).className === "string" ? (el as HTMLElement).className : "");
 
+  // Buttons drawn as custom elements or divs with a "button" class (Angular and Vue themes): one
+  // class token reads button or btn (not a part such as button__body), and no real button inside.
+  const classButtons = Array.from(document.querySelectorAll('[class*="button" i], [class*="btn" i]')).filter((e) => {
+    if (e.matches(INTERACTIVE) || e.closest(INTERACTIVE) || e.querySelector(INTERACTIVE)) return false;
+    const cls = typeof (e as HTMLElement).className === "string" ? (e as HTMLElement).className : "";
+    return cls.split(/\s+/).some((t) => /^(button|btn)(-[a-z0-9]+)*$/i.test(t));
+  });
   const pool = new Set<Element>([
     ...Array.from(document.querySelectorAll('button, input[type="submit"], input[type="button"], [role="button"], a[href*="add-to-cart" i], a[href*="add_to_cart" i]')),
     ...Array.from(document.querySelectorAll(PLATFORM)).filter((e) => e.matches(INTERACTIVE)),
+    ...classButtons,
   ]);
   type Best = { el: Element; label: string; soldOut: boolean; disabled: boolean; kind: "add" | "buy"; needsOption: boolean };
   let best: Best | null = null;
@@ -313,9 +338,12 @@ export async function chooseOptions(page: Page): Promise<OptionPickResult> {
         break; // nothing left to choose
       }
     }
-    if (!combinationSoldOut) return first;
+    // Choosing the option that was already showing can leave the button disabled (no change event):
+    // try the next available one.
+    if (!combinationSoldOut && ((await addReady(page)) || first.available <= attempt + 1)) return first;
   }
-  throw soldOut ?? new OptionsSoldOutError("Every combination of options is sold out on this page.");
+  if (!soldOut) return selectFirstAvailableOption(page, "mark", 0);
+  throw soldOut;
 }
 
 /** Picks the first in-stock size or option when the product has a picker. */
@@ -717,7 +745,7 @@ export function checkoutInPage(arg: {
     (el as HTMLButtonElement).disabled === true ||
     el.getAttribute("aria-disabled") === "true" ||
     el.getAttribute("data-disabled") === "true" ||
-    /(^|\s)(is-)?disabled(\s|$)/.test(typeof (el as HTMLElement).className === "string" ? (el as HTMLElement).className : "");
+    /(^|\s)([\w-]*[-_])?disabled(\s|$)/i.test(typeof (el as HTMLElement).className === "string" ? (el as HTMLElement).className : "");
 
   const pool = new Set<Element>([
     ...Array.from(document.querySelectorAll(INTERACTIVE)),
@@ -965,14 +993,18 @@ async function checkoutOnce(page: Page): Promise<void> {
   if (isCheckoutPageUrl(page.url())) return;
   const find = () => page.evaluate(checkoutInPage, { ...CHECKOUT_FINDER_ARGS, mark: true });
   let info = await find();
-  if (!info.found && !info.hiddenNative) {
-    // A cart drawer that opened on its own may hold the button; re-read after it settles.
+  // A cart drawer that opened on its own (or a slow cart page) may still be rendering the button.
+  for (let i = 0; i < 2 && !info.found && !info.hiddenNative; i++) {
     await page.waitForTimeout(1_500);
     info = await find();
   }
   if (!info.found && !info.hiddenNative && (info.hidden || !(await onCartPage(page))) && (await openCartDrawer(page))) {
     // The button is in a closed cart drawer (or one that only renders while open): open it from the header.
     info = await find();
+    if (!info.found && !info.hiddenNative) {
+      await page.waitForTimeout(2_000);
+      info = await find();
+    }
   }
   if (!info.found && !info.hiddenNative) {
     throw new BuiltinStepError(

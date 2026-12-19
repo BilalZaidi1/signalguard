@@ -112,6 +112,8 @@ export function optionPickerInPage(arg: OptionPickerArgs): OptionPickResult {
   };
   const isShown = (el: object | null | undefined): el is HTMLElement => hasBox(el) && window.getComputedStyle(el as HTMLElement).opacity !== "0";
   const classOf = (el: Pick<Element, "getAttribute">) => (typeof (el as HTMLElement).className === "string" ? (el as HTMLElement).className : el.getAttribute("class") ?? "");
+  /** Class names that describe a state, without Tailwind variants such as "disabled:opacity-50" (styles for a state, not the state). */
+  const stateClasses = (el: Element) => classOf(el).split(/\s+/).filter((t) => !t.includes(":")).join(" ");
   const flagsUnavailable = (el: Element | null | undefined): boolean => {
     if (!el) return false;
     if ((el as HTMLInputElement).disabled === true || el.getAttribute("aria-disabled") === "true") return true;
@@ -124,7 +126,7 @@ export function optionPickerInPage(arg: OptionPickerArgs): OptionPickResult {
       const v = el.getAttribute(a);
       if (v && OOS.test(v)) return true;
     }
-    return OOS.test(classOf(el)) || OOS.test(el.getAttribute("title") ?? "") || OOS.test(el.getAttribute("aria-label") ?? "");
+    return OOS.test(stateClasses(el)) || OOS.test(el.getAttribute("title") ?? "") || OOS.test(el.getAttribute("aria-label") ?? "");
   };
   const labelNear = (container: Element, fallback: string): string => {
     for (const attr of ["data-attr", "data-option-name", "data-option", "data-name", "aria-label"]) {
@@ -135,6 +137,14 @@ export function optionPickerInPage(arg: OptionPickerArgs): OptionPickResult {
     for (const n of nodes) {
       const t = clean(n?.textContent).split(":")[0]!.trim();
       if (t && t.length <= 20 && LABEL_HINT.test(t)) return t.toLowerCase();
+    }
+    // A heading a level or two up, before the wrapper that holds the options ("Size" above a row of buttons).
+    for (let a: Element | null = container.parentElement, i = 0; a && a !== document.body && i < 2; a = a.parentElement, i++) {
+      const prev = a.previousElementSibling as HTMLElement | null;
+      const t = clean((prev?.innerText ?? prev?.textContent ?? "").split("\n")[0]).split(":")[0]!.trim();
+      if (t && t.length <= 20 && LABEL_HINT.test(t)) return t.toLowerCase();
+      const own = clean((a.firstElementChild as HTMLElement | null)?.innerText?.split("\n")[0]).split(":")[0]!.trim();
+      if (own && own.length <= 20 && LABEL_HINT.test(own) && !a.firstElementChild?.contains(container)) return own.toLowerCase();
     }
     const m = fallback.match(LABEL_HINT);
     return m ? m[0].toLowerCase() : "option";
@@ -147,18 +157,30 @@ export function optionPickerInPage(arg: OptionPickerArgs): OptionPickResult {
     if (!el) return false;
     if ((el as HTMLInputElement).checked === true) return true;
     for (const a of ["aria-checked", "aria-pressed", "aria-selected", "aria-current"]) if (el.getAttribute(a) === "true") return true;
-    return /(^|[\s_-])(is-)?(selected|active|checked|current|chosen)([\s_-]|$)/i.test(classOf(el));
+    return /(^|[\s_-])(is-)?(selected|active|checked|current|chosen)([\s_-]|$)/i.test(stateClasses(el));
   };
   const groups: Group[] = [];
 
-  const addBtn = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"]')).find((b) => {
-    if (!isShown(b) || excluded(b)) return false;
+  // Real buttons, or custom elements and divs drawn as one (a "button" or "btn" class token, no real button inside).
+  const buttonLike = (b: Element) =>
+    b.matches('button, input[type="submit"], [role="button"]') ||
+    (!b.closest('button, a, [role="button"]') &&
+      !b.querySelector('button, a, [role="button"]') &&
+      classOf(b).split(/\s+/).some((t) => /^(button|btn)(-[a-z0-9]+)*$/i.test(t)));
+  const addBtn = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"], [class*="button" i], [class*="btn" i]')).find((b) => {
+    if (!buttonLike(b) || !isShown(b) || excluded(b)) return false;
     const t = fold(clean((b as HTMLElement).innerText || (b as HTMLInputElement).value)).toLowerCase();
     return ADD.test(t) || CHOOSE.test(t);
   });
   const scope =
     addBtn?.closest('form, [class*="product-detail" i], [class*="product-info" i], [class*="product__info" i], [class*="productView" i], [class*="pdp" i], [class*="product-main" i], main') ?? null;
-  const isNear = (el: Element) => !scope || scope.contains(el);
+  /** A few levels up from the Add to cart button: its buy box, whatever the theme calls it. */
+  const nearAddButton = (el: Element) => {
+    let a: Element | null = addBtn?.parentElement ?? null;
+    for (let i = 0; a && a !== document.body && i < 6; i++, a = a.parentElement) if (a.contains(el)) return true;
+    return false;
+  };
+  const isNear = (el: Element) => !scope || scope.contains(el) || nearAddButton(el);
 
   // 1. Native selects.
   for (const sel of Array.from(document.querySelectorAll("select"))) {
@@ -314,7 +336,7 @@ export function optionPickerInPage(arg: OptionPickerArgs): OptionPickResult {
     if (opts.length < 2 || notPicker(classOf(parent))) continue;
     const named = opts.filter((o) => SIZE_WORD.test(clean(o.getAttribute("aria-label")))).length * 2 >= opts.length;
     // Bare numbers and letters only count inside the product's buy box (not review pages or carousels).
-    if (!named && !(scope && scope.contains(parent))) continue;
+    if (!named && !(scope && scope.contains(parent)) && !nearAddButton(parent)) continue;
     const aria = clean(opts[0]!.getAttribute("aria-label"));
     // "Waist size 24" → "waist size"; else the words next to the group.
     const fromAria = aria.replace(/\s*[\d.,/]+[a-z]*\s*$/i, "").trim().toLowerCase();
@@ -381,7 +403,7 @@ export function optionPickerInPage(arg: OptionPickerArgs): OptionPickResult {
   const sizeish = (t: string) => SIZE_TOKEN.test(t) || SIZE_WORD.test(t) || t.split(/[\s/]+/).slice(0, 2).some((w) => SIZE_TOKEN.test(w));
   const credible = (g: Group) => g.label !== "option" || g.options.filter((o) => sizeish(o.text)).length * 2 >= g.options.length;
   // A one-size product still has to be chosen when the Add to cart button waits for it.
-  const addWaits = Boolean(addBtn && (CHOOSE.test(fold(clean((addBtn as HTMLElement).innerText)).toLowerCase()) || (addBtn as HTMLButtonElement).disabled || addBtn.getAttribute("aria-disabled") === "true"));
+  const addWaits = Boolean(addBtn && (CHOOSE.test(fold(clean((addBtn as HTMLElement).innerText)).toLowerCase()) || (addBtn as HTMLButtonElement).disabled || addBtn.getAttribute("aria-disabled") === "true" || /(^|\s)([\w-]*[-_])?disabled(\s|$)/i.test(typeof (addBtn as HTMLElement).className === "string" ? (addBtn as HTMLElement).className : "")));
   const SIZE_LABEL = /size|taille|größe|grosse|talla|taglia|maat|rozmiar|storlek|størrelse|koko|tamanho|beden|pointure|misura/i;
   const usable = groups.filter((g) => credible(g) && g.options.length >= (mode === "detect" && !(addWaits && (g.near || SIZE_LABEL.test(g.label))) ? 2 : 1));
   const debug = arg.debug

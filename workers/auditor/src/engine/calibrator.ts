@@ -179,6 +179,13 @@ export async function calibrateJourney(
       return done("waf_blocked", { order: 0, instruction: "Open start URL", reason: explainBotWall(wall) }, page.url());
     }
 
+    /** A failed step, or a bot check that appeared mid-journey (Cloudflare on the cart page, say), which explains it better. */
+    const failStep = async (order: number, instruction: string, reason: string) => {
+      const wall = await detectBotWall(page, null).catch(() => null);
+      if (wall) return done("waf_blocked", { order, instruction, reason: explainBotWall(wall) }, page.url());
+      return done("step_failed", { order, instruction, reason }, page.url());
+    };
+
     for (let i = 0; i < instructions.length; i++) {
       const order = i + 1;
       const instruction = instructions[i]!;
@@ -216,7 +223,7 @@ export async function calibrateJourney(
       };
       if (!sel) {
         await diagnose();
-        return done("step_failed", { order, instruction, reason: "Could not find a matching element on the page." }, page.url());
+        return await failStep(order, instruction, "Could not find a matching element on the page.");
       }
       const step: JourneyStep = {
         order,
@@ -241,7 +248,7 @@ export async function calibrateJourney(
           dom = await extractPrunedInteractiveDom(page, SELECTOR_DOM_CHARS, instruction).catch(() => "[]");
           await diagnose();
           compiled.push({ ...step, confidence: sel.confidence });
-          return done("step_failed", { order, instruction, reason }, page.url());
+          return await failStep(order, instruction, reason);
         }
       } else try {
         await performAction(page, step, step.primary_selector);
@@ -258,7 +265,7 @@ export async function calibrateJourney(
           if (!altStep || !altWorked) {
             await diagnose();
             compiled.push({ ...step, confidence: sel.confidence });
-            return done("step_failed", { order, instruction, reason: `The ${sel.action} on ${sel.primary_selector} failed. ${explainActionError(err)}` }, page.url());
+            return await failStep(order, instruction, `The ${sel.action} on ${sel.primary_selector} failed. ${explainActionError(err)}`);
           }
           Object.assign(step, altStep);
         }

@@ -347,6 +347,20 @@ export async function runScheduledJourney(
       }
 
       if (!executed) {
+        // A bot check that appeared mid-journey (Cloudflare on the cart page, say) is the real cause.
+        const midWall = await detectBotWall(page, null).catch(() => null);
+        if (midWall) {
+          return {
+            status: "waf_blocked",
+            waf_signature: midWall.signature,
+            violations: [],
+            step_events: stepEvents,
+            console_errors: [...consoleErrors, `JOURNEY_STEP_BLOCKED: step ${step.order}: ${midWall.signature}`],
+            selector_heal_log: healLog,
+            updated_steps: healLog.length > 0 ? mutatedSteps : null,
+            duration_ms: Date.now() - startedAt,
+          };
+        }
         return {
           status: "error",
           waf_signature: null,

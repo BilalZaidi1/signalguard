@@ -123,16 +123,22 @@ function sameSite(href: string, hostname: string): URL | null {
 }
 
 /** Ranks links that look like individual product pages, best first. */
+/** How much a path looks like a product page: 10 product folder, 8 SKU-like file, 4 loose (a number or .html at the end), 0 not. */
+export function productPathScore(pathname: string): number {
+  if (NOT_PRODUCT.test(pathname)) return 0;
+  if (PRODUCT_PATH.test(pathname)) return 10;
+  if (PRODUCT_FILE.test(pathname)) return 8;
+  if (PRODUCT_PATH_LOOSE.test(pathname) && !isInfoSegment(pathname.split("/").pop() ?? "", true)) return 4;
+  return 0;
+}
+
 export function rankProductLinks(links: ScannedLink[], hostname: string): string[] {
   const scored = new Map<string, number>();
   for (const l of links) {
     const u = sameSite(l.href, hostname);
-    if (!u || NOT_PRODUCT.test(u.pathname)) continue;
-    let score = 0;
-    if (PRODUCT_PATH.test(u.pathname)) score += 10;
-    else if (PRODUCT_FILE.test(u.pathname)) score += 8;
-    else if (PRODUCT_PATH_LOOSE.test(u.pathname) && !isInfoSegment(u.pathname.split("/").pop() ?? "", true)) score += 4;
-    else continue;
+    if (!u) continue;
+    let score = productPathScore(u.pathname);
+    if (!score) continue;
     if (l.price || PRICE_TEXT.test(l.text) || /price|add to/i.test(l.text)) score += 3;
     if (l.text.trim().length > 3) score += 1;
     if (l.nav) score -= 1;
