@@ -27,18 +27,24 @@ export interface InterstitialScan {
 export function scanInterstitials(arg: [unknown, boolean]): InterstitialScan {
   const keepEl = arg[0] instanceof Element ? arg[0] : null;
   const hide = arg[1];
-  const CMP =
-    '#onetrust-consent-sdk, #onetrust-banner-sdk, #CybotCookiebotDialog, #usercentrics-root, #usercentrics-cmp-ui, #truste-consent-track, #truste-consent-content, .truste_overlay, .qc-cmp2-container, #didomi-host, #iubenda-cs-banner, .cky-consent-container, .cc-window, .osano-cm-window, #shopify-pc__banner, [id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="gdpr" i], [class*="gdpr" i], [aria-label*="cookie" i]';
+  const CMP_KNOWN =
+    '#onetrust-consent-sdk, #onetrust-banner-sdk, #CybotCookiebotDialog, #usercentrics-root, #usercentrics-cmp-ui, #truste-consent-track, #truste-consent-content, .truste_overlay, .qc-cmp2-container, #didomi-host, #iubenda-cs-banner, .cky-consent-container, .cc-window, .osano-cm-window, #shopify-pc__banner';
+  const CMP = `${CMP_KNOWN}, [id*="cookie" i], [class*="cookie" i], [id*="consent" i], [class*="consent" i], [id*="gdpr" i], [class*="gdpr" i], [aria-label*="cookie" i]`;
+  // Inside a popup, only a cookie widget makes it a cookie banner: newsletter forms carry their own
+  // "consent" or "gdpr" checkbox for the marketing opt-in.
+  const CMP_INSIDE = `${CMP_KNOWN}, [id*="cookie" i], [class*="cookie" i], [aria-label*="cookie" i]`;
   const CMP_TEXT = /\bcookies?\b|\bgdpr\b|\bccpa\b|tracking technolog|do not sell/i;
   const OVERLAY =
     '[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open], .modal.show, .modal.in, .modal.is-open, [class*="popup" i], [id*="popup" i], [class*="newsletter" i], [id*="newsletter" i], [class*="klaviyo" i], [class*="privy" i], [class*="omnisend" i], [class*="justuno" i], [class*="wisepops" i], [class*="optinmonster" i], [id*="attentive" i], [id*="postscript" i], [class*="lightbox" i], [class*="interstitial" i]';
   const CLOSE =
     'button[aria-label*="close" i], [role="button"][aria-label*="close" i], a[aria-label*="close" i], button[aria-label*="dismiss" i], button[title*="close" i], [data-dismiss="modal"], [data-bs-dismiss="modal"], .btn-close, button.close, [class*="close" i]';
-  const CLOSE_TEXT = /^(×|✕|✖|╳|x|close|close dialog|close popup|no,? thanks?|no thank you|not now|maybe later|dismiss|skip|i'?ll pass)$/i;
+  const CLOSE_TEXT = /^(×|✕|✖|╳|x|close|close dialog|close popup|no,? thanks?|no thank you|not now|maybe later|dismiss|skip|i'?ll pass|ok|okay|got it|understood|d'accord|verstanden|entendido|capito|begrepen)$/i;
+  // A short notice ("Select a ZIP code before continuing") with only an OK button.
+  const NOTICE_BUTTON = /^(ok|okay|got it|understood|close|d'accord|verstanden|entendido|capito|begrepen)$/i;
   const CART =
     /checkout|check out|subtotal|sub-total|your (shopping )?(cart|bag|basket)|view (cart|bag|basket)|shopping (cart|bag)|added to (your )?(cart|bag|basket)|order summary|cart total/i;
   const MARKETING =
-    /newsletter|subscribe|subscription|sign ?up|join (our|the|us)|e-?mails?\b|\bsms\b|text messages|% ?off|discount|offer|promo|coupon|voucher|giveaway|\bspin\b|\bwin\b|exclusive|early access|stay in the loop|in the know|unlock|get the app|download (our|the) app|open in (the )?app|first order|welcome/i;
+    /newsletter|subscribe|subscription|sign ?up|join (our|the|us)|e-?mails?\b|\bsms\b|text messages|% ?off|discount|offer|promo|coupon|voucher|giveaway|\bspin\b|\bwin\b|exclusive|early access|stay in the loop|in the know|unlock|get the app|download (our|the) app|open in (the )?app|first order|welcome|free samples?|choose (your )?samples?|free gift|complimentary|gift with purchase|don'?t forget|before (you )?(go|leave|check ?out|checking out)/i;
   const REGION =
     /ship(ping)? to|deliver(y|ing)? to|(choose|select|change) (your )?(country|region|location|language)|you('re| are) (visiting|browsing|shopping) from|looks like you|stay on|go to (the )?\w+ (site|store)|\bcurrency\b/i;
   const vw = window.innerWidth;
@@ -57,20 +63,34 @@ export function scanInterstitials(arg: [unknown, boolean]): InterstitialScan {
     return (w * h) / (vw * vh);
   };
   const text = (el: Element) => ((el as HTMLElement).innerText ?? el.textContent ?? "").replace(/\s+/g, " ").trim();
-  const isCmp = (el: Element) => Boolean(el.closest(CMP) || el.querySelector(CMP)) || CMP_TEXT.test(text(el).slice(0, 1500));
+  // The page root doesn't count: some stores put a cookie class on <html> or <body> (e.g. "csm-cookie-embed").
+  const root = (el: Element) => el === document.documentElement || el === document.body;
+  const closestCmp = (el: Element) => {
+    for (let a: Element | null = el; a && !root(a); a = a.parentElement) if (a.matches(CMP)) return true;
+    return false;
+  };
+  const isCmp = (el: Element) => closestCmp(el) || Boolean(el.querySelector(CMP_INSIDE)) || CMP_TEXT.test(text(el).slice(0, 1500));
   const layered = (el: Element) => {
     const p = style(el).position;
     return p === "fixed" || p === "absolute" || p === "sticky" || el.matches('[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog');
   };
 
   document.querySelectorAll("[data-sg-close]").forEach((e) => e.removeAttribute("data-sg-close"));
-  const cmpVisible = Array.from(document.querySelectorAll(CMP)).some((c) => shown(c) && coverage(c) > 0.02);
+  const cmpVisible = Array.from(document.querySelectorAll(CMP)).some((c) => !root(c) && shown(c) && coverage(c) > 0.02);
 
   // 1. Popups that announce themselves (dialogs, modals, newsletter widgets).
   const candidates = Array.from(document.querySelectorAll(OVERLAY)).filter((o) => {
-    if (!shown(o) || !layered(o) || coverage(o) < 0.15 || (keepEl && o.contains(keepEl))) return false;
+    if (!shown(o) || !layered(o) || (keepEl && o.contains(keepEl))) return false;
     const t = text(o);
     if (t.length > 3000 || isCmp(o) || CART.test(t)) return false;
+    // A small notice box ("Select a ZIP code before continuing") with only an OK button.
+    const notice =
+      t.length <= 200 &&
+      o.matches('[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog') &&
+      !o.querySelector("input:not([type='hidden']), select, textarea") &&
+      Array.from(o.querySelectorAll('button, [role="button"]')).some((b) => NOTICE_BUTTON.test(text(b)));
+    if (notice) return coverage(o) >= 0.01;
+    if (coverage(o) < 0.15) return false;
     return MARKETING.test(t) || REGION.test(t) || t.length < 40;
   });
 

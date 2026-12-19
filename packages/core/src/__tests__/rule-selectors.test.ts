@@ -37,6 +37,18 @@ describe("resolveSelectorByRules", () => {
     });
   });
 
+  it("types the test address, not the field's placeholder address, into a field named by its placeholder", () => {
+    const nodes: RuleDomNode[] = [
+      { tag: "input", type: "text", placeholder: "your@email.com", name: "txtemail", cssPath: "#txtemail" },
+      { tag: "input", type: "text", placeholder: "Search", name: "search", cssPath: "#search" },
+    ];
+    expect(resolveSelectorByRules("Fill the your@email.com field with qa+signalguard@example.com", nodes)).toMatchObject({
+      action: "fill",
+      primary_selector: "#txtemail",
+      input_value: "qa+signalguard@example.com",
+    });
+  });
+
   it("returns null when nothing on the page names the step's object, or a fill has no value", () => {
     expect(resolveSelectorByRules("Click the Wishlist heart", PDP)).toBeNull();
     expect(resolveSelectorByRules("Fill the email field", PDP)).toBeNull();

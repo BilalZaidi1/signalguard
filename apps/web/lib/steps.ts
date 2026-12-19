@@ -1,6 +1,6 @@
-import { BUILTIN_FIRST_AVAILABLE_OPTION } from "@signalguard/core";
+import { describeBuiltinSelector } from "@signalguard/core";
 
-/** How a compiled step's target reads in the UI. */
+/** How a compiled step's target reads in the UI: built-in steps in words, anything else as its CSS selector. */
 export function describeSelector(selector: string): string {
-  return selector === BUILTIN_FIRST_AVAILABLE_OPTION ? "built-in picker: first in-stock option, checked on every run" : selector;
+  return describeBuiltinSelector(selector) ?? selector;
 }

@@ -8,6 +8,26 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.4",
+    date: "19 December 2026",
+    title: "Checkout journeys that work on any store",
+    changes: [
+      "Checkout journeys are built from five built-in steps (accept cookies, choose a size, add to cart, go to the cart, go to checkout) that find the right element afresh on every run, in any language and on any store platform.",
+      "Size and option pickers: plain size buttons, products that need two choices (waist and length), colour swatches without text, dropdowns that open a list of rows, and one-size products whose button waits for the size.",
+      "Add to cart is confirmed. On Shopify the cart itself is checked, so a product that never arrives fails at that step with a clear reason instead of at checkout.",
+      "Checkout continues as a guest when a sign-in panel opens, enters a sample ZIP or postal code when the cart asks for one, and finds checkout buttons drawn as links or plain text.",
+      "When a mini cart's Checkout button only opens the cart page, the journey carries on from the cart page's own button. When a popup (a free-samples offer, for example) blocks the mini cart's checkout, the click is retried from the cart page.",
+      "A checkout button hidden under a shipping-protection or free-returns app's button is clicked directly, and payment buttons (PayPal, Apple Pay, Klarna) and referral links are never mistaken for checkout.",
+      "Stores that only allow checkout after a sign-in or registration end the journey at that step, with a note saying so. Journeys never sign in.",
+      "Calibration shows a Good to know list: what SignalGuard worked around on the store, such as a step with nothing to choose.",
+      "The scan finds products through the store's own catalog and sitemap, skips sold-out products (every size struck through, or a Notify me button) and tries another.",
+      "Scan from a specific product page with the new Start from a product page field, and see which pages the scan read.",
+      "Cookie banners whose buttons are plain text are accepted, and newsletter popups (including ones drawn in a frame) are closed, even on stores that mark the whole page with a cookie class.",
+      "Bot protection that blocks the scan is named (Cloudflare, DataDome, Akamai and others), with how to let SignalGuard through.",
+      "Lead-form journeys type the test address even when the email field's only label is an example address.",
+    ],
+  },
+  {
     version: "1.3.1",
     date: "17 December 2026",
     title: "Journey planning that works on more stores",

@@ -1,4 +1,5 @@
 import type { Locator, Page } from "playwright";
+import { ADD_TO_CART_SOURCE, CHOOSE_OPTION_SOURCE } from "@signalguard/core";
 import { dismissInterstitials, isClickIntercepted } from "./interstitials.ts";
 
 export interface OptionPickResult {
@@ -6,13 +7,36 @@ export interface OptionPickResult {
   found: boolean;
   /** What the options are called on the page ("size", "colour"), or "option". */
   label: string;
-  kind: "select" | "click" | null;
+  /** "dropdown": a "Select a size" button that opens the list of options (tagged data-sg-pick-trigger). */
+  kind: "select" | "click" | "dropdown" | null;
   /** For a <select>: the value of the first available option. */
   value: string | null;
   available: number;
   total: number;
   /** The options are radio inputs, so the pick can be checked afterwards. */
   input: boolean;
+  /** Option groups near the Add to cart button (size and length, say), counting this one. */
+  groups: number;
+  /** With debug: every group considered, best first. */
+  debug?: string[];
+}
+
+export interface OptionPickerArgs {
+  /**
+   * detect: look only. mark: tag the first available option of the best group. mark-unselected: the
+   * same, but skip groups where an option is already chosen (the second group of a size + length product).
+   */
+  mode: "detect" | "mark" | "mark-unselected";
+  /** Words of a "Select a size" button (CHOOSE_OPTION_SOURCE). */
+  choose: string;
+  /** Words of an Add to cart button in any language (ADD_TO_CART_SOURCE). */
+  add: string;
+  /** In mark mode: skip this many available options of the group (try the next size when a combination is sold out). */
+  skip?: number;
+  /** Options drawn in a dialog or popover (a dropdown that was just opened) count too. */
+  allowDialogs?: boolean;
+  /** Describe every group considered (diagnostics). */
+  debug?: boolean;
 }
 
 /**
@@ -26,8 +50,13 @@ export interface OptionPickResult {
  * (the radio, its label, the swatch drawn next to it), the one tagged is the one that actually
  * receives a click at its centre: some stores lay a transparent radio over the visible swatch.
  */
-export function optionPickerInPage(mode: "detect" | "mark"): OptionPickResult {
-  const OOS = /sold.?out|out.?of.?stock|unavailable|not.?available|notify.?me|unselectable|disabled|\boos\b/i;
+export function optionPickerInPage(arg: OptionPickerArgs): OptionPickResult {
+  const mode = arg.mode;
+  const marking = mode !== "detect";
+  const CHOOSE = new RegExp(arg.choose, "iu");
+  const ADD = new RegExp(arg.add, "iu");
+  const fold = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "");
+  const OOS = /sold.?out|out.?of.?stock|unavailable|not.?available|notify.?me|unselectable|disabled|unorderable|(not|non).?orderable|no.?stock|\boos\b|ausverkauft|agotado|esaurito|épuisé|epuise|uitverkocht|wyprzedan|slutsåld|udsolgt|utsolgt|loppuunmyyty|vyprodáno|vyprodano|esgotado|tükendi|benachrichtig|m'avertir|me prévenir|avertissez|avísame|avisame|avvisami|houd me op de hoogte|powiadom|bevaka|meddela mig|giv mig besked|gi meg beskjed|ilmoita minulle/i;
   // Whole words only: "wrap" must not catch "size-item-wrapper".
   const NOT_PICKER_WORDS = new Set([
     "ship", "shipping", "deliver", "delivery", "payment", "pay", "gift", "giftwrap", "newsletter", "gender", "country", "currency",
@@ -39,15 +68,40 @@ export function optionPickerInPage(mode: "detect" | "mark"): OptionPickResult {
   const LABEL_HINT = /size|colou?r|variant|option|swatch|length|fit|waist|width|style|material|shade|pack|weight|volume|capacity|flavou?r|scent/i;
   const ACTION = /add to|buy|cart|bag|basket|wish|share|review|notify|details|description|shipping|returns|guide|chart|checkout|zoom|play/i;
   const SIZE_TOKEN = /^(x{0,3}s|m|l|x{1,4}l|\d?x[sl]|\d{1,3}([.,]\d)?|one ?size|os|free ?size|petite|tall|regular|small|medium|large|extra ?(small|large))$/i;
-  const ADD = /^(add to (cart|bag|basket|trolley)|buy now|in den warenkorb|ajouter au panier|añadir al carrito|aggiungi al carrello|toevoegen aan winkelwagen)/i;
   const EXCLUDED = [
-    "header", "footer", "nav", '[role="dialog"]', '[aria-modal="true"]', "#onetrust-consent-sdk", "#CybotCookiebotDialog",
+    "header", "footer", "nav", ...(arg.allowDialogs ? [] : ['[role="dialog"]', '[aria-modal="true"]']), "#onetrust-consent-sdk", "#CybotCookiebotDialog",
     '[id*="cookie" i]', '[class*="cookie" i]', '[class*="consent" i]', '[class*="recommend" i]', '[class*="related" i]',
     '[class*="upsell" i]', '[class*="cross-sell" i]', '[class*="recently" i]', '[class*="quick" i]', '[class*="mini-cart" i]',
     '[class*="minicart" i]', '[class*="search" i]',
   ].join(", ");
+  /** Inside an excluded area. The page root never counts: stores put words like "cookie" in <html> and <body> classes. */
+  const excluded = (el: Element) => {
+    for (let a: Element | null = el; a && a !== document.body && a !== document.documentElement; a = a.parentElement) if (a.matches(EXCLUDED)) return true;
+    return false;
+  };
+  /** Words that name a size option in an aria-label ("Waist size 32", "Größe M"). */
+  const SIZE_WORD = /\b(size|sizes|waist|length|inseam|größe|grosse|taille|pointure|talla|taglia|misura|maat|rozmiar|storlek|størrelse|koko|velikost|tamanho|beden|размер)\b/i;
 
   const clean = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim();
+  /** "Select a size", "-- Choose --", "Sélectionner une taille": the empty first entry of a select. */
+  const isPlaceholder = (t: string | null | undefined) => {
+    const v = fold(clean(t)).toLowerCase();
+    return /^(select|choose|pick|please|--|—|-|bitte)/.test(v) || CHOOSE.test(v);
+  };
+  /** Words naming an option without text: a colour swatch's value, title or image. */
+  const valueOf = (el: Element) =>
+    clean(
+      el.getAttribute("aria-label") ||
+        el.getAttribute("data-attr-value") ||
+        el.getAttribute("data-option-value") ||
+        el.getAttribute("data-value") ||
+        el.getAttribute("title") ||
+        el.querySelector("[data-attr-value]")?.getAttribute("data-attr-value") ||
+        el.querySelector("img[alt]")?.getAttribute("alt")
+    );
+  /** "All", "Alle", "Tous": a filter over the options (shade families), never an option itself. */
+  const FILTER_ALL = /^(all|alle|alles|tous|toutes|todos|todas|tutti|tutte|allt|kaikki|wszystkie|tudo)$/i;
+  const QTY = /quantity|qty|increase|decrease|increment|decrement|menge|anzahl|quantite|quantité|cantidad|quantità|aantal|ilość|antal|plus|minus/i;
   // Typed loosely: the worker's types merge HTMLRewriter's Element into the DOM's, which <select> no longer fits.
   // Has a clickable box, even if transparent.
   const hasBox = (el: object | null | undefined): el is HTMLElement => {
@@ -66,6 +120,10 @@ export function optionPickerInPage(mode: "detect" | "mark"): OptionPickResult {
       if (v !== null && /^(false|0|no)$/i.test(v.trim())) return true;
     }
     for (const a of ["data-unavailable", "data-soldout", "data-sold-out", "data-oos"]) if (el.getAttribute(a) === "true") return true;
+    for (const a of ["data-stock-status", "data-availability", "data-stock", "data-inventory-status", "data-status"]) {
+      const v = el.getAttribute(a);
+      if (v && OOS.test(v)) return true;
+    }
     return OOS.test(classOf(el)) || OOS.test(el.getAttribute("title") ?? "") || OOS.test(el.getAttribute("aria-label") ?? "");
   };
   const labelNear = (container: Element, fallback: string): string => {
@@ -84,28 +142,38 @@ export function optionPickerInPage(mode: "detect" | "mark"): OptionPickResult {
 
   // target: what is drawn on screen; candidates: every element that may take the click, best first.
   type Option = { target: HTMLElement; candidates: HTMLElement[]; input: HTMLInputElement | null; available: boolean; value: string | null; text: string };
-  type Group = { label: string; kind: "select" | "click"; near: boolean; options: Option[] };
+  type Group = { label: string; kind: "select" | "click"; near: boolean; options: Option[]; container: Element | null; chosen: boolean };
+  const isChosen = (el: Element | null | undefined): boolean => {
+    if (!el) return false;
+    if ((el as HTMLInputElement).checked === true) return true;
+    for (const a of ["aria-checked", "aria-pressed", "aria-selected", "aria-current"]) if (el.getAttribute(a) === "true") return true;
+    return /(^|[\s_-])(is-)?(selected|active|checked|current|chosen)([\s_-]|$)/i.test(classOf(el));
+  };
   const groups: Group[] = [];
 
-  const addBtn = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"]')).find(
-    (b) => isShown(b) && !b.closest(EXCLUDED) && ADD.test(clean((b as HTMLElement).innerText || (b as HTMLInputElement).value))
-  );
+  const addBtn = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"]')).find((b) => {
+    if (!isShown(b) || excluded(b)) return false;
+    const t = fold(clean((b as HTMLElement).innerText || (b as HTMLInputElement).value)).toLowerCase();
+    return ADD.test(t) || CHOOSE.test(t);
+  });
   const scope =
     addBtn?.closest('form, [class*="product-detail" i], [class*="product-info" i], [class*="product__info" i], [class*="productView" i], [class*="pdp" i], [class*="product-main" i], main') ?? null;
   const isNear = (el: Element) => !scope || scope.contains(el);
 
   // 1. Native selects.
   for (const sel of Array.from(document.querySelectorAll("select"))) {
-    if (!isShown(sel) || sel.closest(EXCLUDED)) continue;
+    if (!isShown(sel) || excluded(sel)) continue;
     const forLabel = sel.id ? clean(document.querySelector(`label[for="${CSS.escape(sel.id)}"]`)?.textContent) : "";
     const ident = `${sel.name} ${sel.id} ${classOf(sel)} ${sel.getAttribute("aria-label") ?? ""} ${forLabel}`;
     if (notPicker(ident)) continue;
-    const opts = Array.from(sel.options).filter((o) => o.value && !/^(select|choose|pick|please|--|—)/i.test(clean(o.text)));
+    const opts = Array.from(sel.options).filter((o) => o.value && !isPlaceholder(o.text));
     if (opts.length === 0) continue;
     groups.push({
       label: forLabel && forLabel.length <= 20 && LABEL_HINT.test(forLabel) ? forLabel.split(":")[0]!.trim().toLowerCase() : labelNear(sel.parentElement ?? sel, ident),
       kind: "select",
       near: isNear(sel),
+      container: sel,
+      chosen: Boolean(sel.value) && !isPlaceholder(sel.selectedOptions[0]?.text) && opts.some((o) => o.value === sel.value),
       options: opts.map((o) => ({
         target: sel,
         candidates: [sel],
@@ -124,7 +192,7 @@ export function optionPickerInPage(mode: "detect" | "mark"): OptionPickResult {
   const wrapperIds = new Map<Element, number>();
   const byName = new Map<string, HTMLInputElement[]>();
   for (const r of Array.from(document.querySelectorAll<HTMLInputElement>('input[type="radio"]'))) {
-    if (r.closest(EXCLUDED)) continue;
+    if (excluded(r)) continue;
     const wrapper = r.closest(GROUP_WRAPPER);
     if (wrapper && !wrapperIds.has(wrapper)) wrapperIds.set(wrapper, wrapperIds.size + 1);
     const key = `${r.name || classOf(r.parentElement?.parentElement ?? r)}|${wrapper ? wrapperIds.get(wrapper) : 0}`;
@@ -140,15 +208,33 @@ export function optionPickerInPage(mode: "detect" | "mark"): OptionPickResult {
     for (const input of inputs) {
       const byFor = input.id ? document.querySelector(`label[for="${CSS.escape(input.id)}"]`) : null;
       const parent = input.parentElement;
-      const candidates = [input, byFor, input.closest("label"), input.nextElementSibling, parent && parent.children.length <= 3 ? parent : null].filter(
-        (c, i, all): c is HTMLElement => hasBox(c) && all.indexOf(c) === i
-      );
-      const target = candidates.find(isShown);
+      const grand = parent?.parentElement ?? null;
+      const candidates = [
+        input,
+        byFor,
+        input.closest("label"),
+        input.nextElementSibling,
+        parent && parent.children.length <= 3 ? parent : null,
+        grand && grand.children.length <= 3 ? grand : null,
+      ].filter((c, i, all): c is HTMLElement => hasBox(c) && all.indexOf(c) === i);
+      // A transparent radio laid over the swatch is still what takes the click.
+      const target = candidates.find(isShown) ?? (hasBox(input) ? input : undefined);
       if (!target) continue; // nothing drawn on screen: not an option a shopper can pick
-      const text = clean(target === input ? input.value : target.innerText) || clean(input.value);
-      options.push({ target, candidates, input, value: null, text, available: !flagsUnavailable(input) && !flagsUnavailable(target) && !flagsUnavailable(parent) });
+      const shownText = candidates.map((c) => (c === input ? "" : clean(c.innerText))).find((t) => t.length > 0 && t.length <= 24) ?? "";
+      const value = clean(input.value);
+      const text = shownText || (value && !/^(https?:|\/)/i.test(value) ? value : "") || valueOf(input) || clean(input.id);
+      options.push({
+        target,
+        candidates,
+        input,
+        value: null,
+        text,
+        available: !flagsUnavailable(input) && !flagsUnavailable(target) && !flagsUnavailable(parent) && !candidates.some((c) => c !== input && c.querySelector("[data-stock-status]") && flagsUnavailable(c.querySelector("[data-stock-status]"))),
+      });
     }
-    if (options.length > 0) groups.push({ label: labelNear(container, ident), kind: "click", near: isNear(container), options });
+    if (options.length > 0) {
+      groups.push({ label: labelNear(container, ident), kind: "click", near: isNear(container), options, container, chosen: inputs.some((i) => i.checked) });
+    }
   }
 
   // 3. Clickable swatches without inputs (buttons, list items, role=radio/option).
@@ -156,48 +242,178 @@ export function optionPickerInPage(mode: "detect" | "mark"): OptionPickResult {
   const OPTION = 'button, a, li, [role="radio"], [role="option"], [class*="swatch-option" i], [class*="swatch-element" i]';
   const found: { container: Element; options: HTMLElement[] }[] = [];
   for (const c of Array.from(document.querySelectorAll(CONTAINERS))) {
-    if (c.closest(EXCLUDED) || c.querySelector('input[type="radio"], select')) continue;
+    if (excluded(c) || c.querySelector('input[type="radio"], select')) continue;
     if (notPicker(`${classOf(c)} ${c.getAttribute("data-attr") ?? ""} ${c.getAttribute("data-option-name") ?? ""}`)) continue;
     let opts = Array.from(c.querySelectorAll<HTMLElement>(OPTION)).filter((o) => {
       if (!isShown(o)) return false;
       const t = clean(o.innerText);
       if (ACTION.test(t) || ACTION.test(o.getAttribute("aria-label") ?? "")) return false;
-      return (t.length > 0 && t.length <= 12) || Boolean(o.getAttribute("aria-label") || o.getAttribute("data-value") || o.getAttribute("title"));
+      // Quantity steppers ("−", "+") and similar controls are not options.
+      if (/^[-−–+×x]$/i.test(t) || QTY.test(`${o.getAttribute("aria-label") ?? ""} ${classOf(o)} ${o.getAttribute("name") ?? ""}`)) return false;
+      return (t.length > 0 && t.length <= 14) || valueOf(o).length > 0;
     });
     opts = opts.filter((o) => !opts.some((other) => other !== o && o.contains(other)));
-    if (opts.length >= 2) found.push({ container: c, options: opts });
+    // Filters ("All", "Fair", "Medium") and the options themselves often share one wrapper: split the
+    // options by the element that holds them (going up past one-child wrappers such as <li>).
+    const holderOf = (o: Element) => {
+      let p = o.parentElement;
+      while (p && p !== c && p.children.length === 1) p = p.parentElement;
+      return p ?? c;
+    };
+    const byHolder = new Map<Element, HTMLElement[]>();
+    for (const o of opts) byHolder.set(holderOf(o), [...(byHolder.get(holderOf(o)) ?? []), o]);
+    const parts = byHolder.size > 1 ? Array.from(byHolder.entries()) : [[c, opts] as [Element, HTMLElement[]]];
+    for (const [holder, part] of parts) {
+      if (part.length < 2) continue;
+      if (part.some((o) => FILTER_ALL.test(fold(clean(o.innerText))))) continue; // a filter row, not options
+      if (found.some((f) => f.container === holder)) continue; // nested containers find the same options
+      found.push({ container: holder, options: part });
+    }
   }
   for (const f of found) {
-    if (found.some((g) => g !== f && f.container.contains(g.container))) continue; // keep the innermost group
+    if (found.some((g) => g !== f && f.container !== g.container && f.container.contains(g.container))) continue; // keep the innermost group
+    // Wrappers split off a container keep the container's name ("swatch", "size").
+    const named = f.container.closest(CONTAINERS) ?? f.container;
     groups.push({
-      label: labelNear(f.container, classOf(f.container)),
+      label: labelNear(f.container, `${classOf(f.container)} ${classOf(named)} ${named.getAttribute("data-attr") ?? ""}`),
       kind: "click",
       near: isNear(f.container),
+      container: f.container,
+      chosen: f.options.some((o) => isChosen(o) || isChosen(o.closest("li"))),
       options: f.options.map((o) => ({
         target: o,
         candidates: [o],
         input: null,
         value: null,
-        text: clean(o.innerText) || clean(o.getAttribute("aria-label")) || clean(o.getAttribute("data-value")),
-        available: !flagsUnavailable(o) && !flagsUnavailable(o.closest("li")),
+        text: clean(o.innerText) || valueOf(o),
+        available:
+          !flagsUnavailable(o) &&
+          !flagsUnavailable(o.closest("li")) &&
+          !flagsUnavailable(o.querySelector("[data-stock-status]")) &&
+          !flagsUnavailable(o.querySelector('[class*="swatch" i], [data-attr-value]')),
       })),
     });
   }
 
+  // 4. Size buttons without a telling container (hashed class names): buttons whose words read like a
+  // size ("M", "32", aria-label "Waist size 32"), grouped by their parent.
+  const covered = new Set<Element>(groups.flatMap((g) => g.options.flatMap((o) => o.candidates)));
+  const byParent = new Map<Element, HTMLElement[]>();
+  for (const b of Array.from(document.querySelectorAll<HTMLElement>('button, [role="radio"], [role="option"], a[data-value], li[data-value], [data-value][tabindex]'))) {
+    if (covered.has(b) || !isShown(b) || excluded(b)) continue;
+    const t = clean(b.innerText);
+    const aria = clean(b.getAttribute("aria-label"));
+    const sizeLike = (t.length > 0 && t.length <= 14 && SIZE_TOKEN.test(t.split(/\s+/)[0] ?? "")) || (aria.length <= 40 && SIZE_WORD.test(aria));
+    if (!sizeLike || ACTION.test(t)) continue;
+    let parent = b.parentElement;
+    if (parent && parent.children.length === 1) parent = parent.parentElement; // a wrapper per option
+    if (!parent) continue;
+    byParent.set(parent, [...(byParent.get(parent) ?? []), b]);
+  }
+  for (const [parent, opts] of byParent) {
+    if (opts.length < 2 || notPicker(classOf(parent))) continue;
+    const named = opts.filter((o) => SIZE_WORD.test(clean(o.getAttribute("aria-label")))).length * 2 >= opts.length;
+    // Bare numbers and letters only count inside the product's buy box (not review pages or carousels).
+    if (!named && !(scope && scope.contains(parent))) continue;
+    const aria = clean(opts[0]!.getAttribute("aria-label"));
+    // "Waist size 24" → "waist size"; else the words next to the group.
+    const fromAria = aria.replace(/\s*[\d.,/]+[a-z]*\s*$/i, "").trim().toLowerCase();
+    groups.push({
+      label: named && fromAria && fromAria.length <= 20 && SIZE_WORD.test(fromAria) ? fromAria : labelNear(parent, ""),
+      kind: "click",
+      near: isNear(parent),
+      container: parent,
+      chosen: opts.some((o) => isChosen(o)),
+      options: opts.map((o) => ({
+        target: o,
+        candidates: [o],
+        input: null,
+        value: null,
+        text: clean(o.innerText) || clean(o.getAttribute("aria-label")),
+        available: !flagsUnavailable(o) && !flagsUnavailable(o.parentElement),
+      })),
+    });
+  }
+
+  // 5. The rows of a size dropdown that is open: a custom list next to its "Select a size" button, or a
+  // listbox. Rows can be any element (labels, list items, divs) with short words that read like sizes.
+  if (arg.allowDialogs) {
+    const trigger = document.querySelector("[data-sg-pick-trigger]");
+    const boxes: Element[] = Array.from(document.querySelectorAll('[role="listbox"], [role="menu"]')).filter((l) => isShown(l));
+    for (let a = trigger?.parentElement ?? null, i = 0; a && i < 5 && a !== document.body; a = a.parentElement, i++) boxes.push(a);
+    const firstLine = (el: Element) => clean(((el as HTMLElement).innerText ?? "").split("\n")[0]);
+    const readsLikeSize = (t: string) => SIZE_TOKEN.test(t) || SIZE_WORD.test(t) || t.split(/[\s/]+/).slice(0, 2).some((w) => SIZE_TOKEN.test(w));
+    for (const box of boxes) {
+      const rows = Array.from(box.querySelectorAll<HTMLElement>('[role="option"], [role="menuitem"], [role="menuitemradio"], li, label, button, a, div[tabindex], span[tabindex]')).filter((r) => {
+        if (r === trigger || (trigger && (trigger.contains(r) || r.contains(trigger))) || covered.has(r) || !isShown(r)) return false;
+        const t = firstLine(r);
+        return t.length > 0 && t.length <= 24 && readsLikeSize(t) && !ACTION.test(t);
+      });
+      const outer = rows.filter((r) => !rows.some((o) => o !== r && o.contains(r)));
+      if (outer.length < 2) continue;
+      groups.push({
+        label: "size",
+        kind: "click",
+        near: true,
+        container: box,
+        chosen: false,
+        options: outer.map((o) => ({
+          target: o,
+          candidates: [o, ...Array.from(o.querySelectorAll<HTMLElement>("div, span"))].slice(0, 4),
+          input: null,
+          value: null,
+          text: firstLine(o),
+          available: !flagsUnavailable(o) && !OOS.test(clean(o.innerText)) && !o.querySelector('[disabled], [aria-disabled="true"]'),
+        })),
+      });
+      break;
+    }
+  }
+
+  for (const g of groups) {
+    if (g.label === "option" && g.options.length > 0 && g.options.filter((o) => SIZE_WORD.test(o.text)).length * 2 >= g.options.length) g.label = "size";
+  }
   const score = (g: Group) =>
     (/size/i.test(g.label) ? 6 : 0) + (g.label !== "option" ? 2 : 0) + (g.near ? 3 : 0) + (g.options.length >= 2 ? 2 : 0) + (g.options.some((o) => o.available) ? 1 : 0);
   groups.sort((a, b) => score(b) - score(a));
   // Detecting for a plan needs real evidence: a named group (size, colour…) or options that read like sizes.
-  const credible = (g: Group) => g.label !== "option" || g.options.filter((o) => SIZE_TOKEN.test(o.text)).length * 2 >= g.options.length;
-  const best = groups.find((g) => credible(g) && g.options.length >= (mode === "detect" ? 2 : 1));
+  // "M", "32", "Size 9 US / 42 EU", "EU 42": options that read like sizes.
+  const sizeish = (t: string) => SIZE_TOKEN.test(t) || SIZE_WORD.test(t) || t.split(/[\s/]+/).slice(0, 2).some((w) => SIZE_TOKEN.test(w));
+  const credible = (g: Group) => g.label !== "option" || g.options.filter((o) => sizeish(o.text)).length * 2 >= g.options.length;
+  // A one-size product still has to be chosen when the Add to cart button waits for it.
+  const addWaits = Boolean(addBtn && (CHOOSE.test(fold(clean((addBtn as HTMLElement).innerText)).toLowerCase()) || (addBtn as HTMLButtonElement).disabled || addBtn.getAttribute("aria-disabled") === "true"));
+  const SIZE_LABEL = /size|taille|größe|grosse|talla|taglia|maat|rozmiar|storlek|størrelse|koko|tamanho|beden|pointure|misura/i;
+  const usable = groups.filter((g) => credible(g) && g.options.length >= (mode === "detect" && !(addWaits && (g.near || SIZE_LABEL.test(g.label))) ? 2 : 1));
+  const debug = arg.debug
+    ? groups.map((g) => `${g.kind} "${g.label}" near=${g.near} n=${g.options.length} avail=${g.options.filter((o) => o.available).length} chosen=${g.chosen} credible=${credible(g)} texts=${g.options.slice(0, 6).map((o) => o.text.slice(0, 12)).join("|")}`)
+    : undefined;
+  const nearGroups = usable.filter((g) => g.near).length || usable.length;
+  // A group picked earlier in this sequence counts as chosen even when the store shows no selected state.
+  const best = mode === "mark-unselected" ? usable.find((g) => !g.chosen && !g.container?.closest("[data-sg-picked-group]")) : usable[0];
 
-  document.querySelectorAll("[data-sg-pick], [data-sg-pick-input]").forEach((e) => {
+  document.querySelectorAll("[data-sg-pick], [data-sg-pick-input], [data-sg-pick-trigger]").forEach((e) => {
     e.removeAttribute("data-sg-pick");
     e.removeAttribute("data-sg-pick-input");
+    e.removeAttribute("data-sg-pick-trigger");
   });
-  if (!best) return { found: false, label: "option", kind: null, value: null, available: 0, total: 0, input: false };
-  const pick = best.options.find((o) => o.available) ?? null;
-  if (mode === "mark" && pick) {
+  if (mode === "mark") document.querySelectorAll("[data-sg-picked-group]").forEach((e) => e.removeAttribute("data-sg-picked-group"));
+  if (!best) {
+    // A "Select a size" button that opens the list of sizes (a custom dropdown or a size drawer).
+    const trigger = Array.from(document.querySelectorAll<HTMLElement>('[aria-haspopup], [role="combobox"], button, [role="button"]')).find((b) => {
+      if (!isShown(b) || excluded(b) || (b as HTMLButtonElement).disabled) return false;
+      const t = fold(clean(b.innerText || b.getAttribute("aria-label"))).toLowerCase();
+      const popup = b.getAttribute("aria-haspopup");
+      return t.length <= 40 && (CHOOSE.test(t) || (Boolean(popup && popup !== "false") && SIZE_WORD.test(t)));
+    });
+    if (trigger && mode !== "mark-unselected") {
+      if (marking) trigger.setAttribute("data-sg-pick-trigger", "1");
+      return { found: true, label: "size", kind: "dropdown", value: null, available: 0, total: 0, input: false, groups: 1, debug };
+    }
+    return { found: false, label: "option", kind: null, value: null, available: 0, total: 0, input: false, groups: 0, debug };
+  }
+  const pick = best.options.filter((o) => o.available)[arg.skip ?? 0] ?? null;
+  if (marking && pick) {
+    best.container?.setAttribute("data-sg-picked-group", "1");
     // Tag the element a real click at its centre reaches.
     pick.target.scrollIntoView({ block: "center", inline: "nearest" });
     const receives = (el: HTMLElement) => {
@@ -216,6 +432,8 @@ export function optionPickerInPage(mode: "detect" | "mark"): OptionPickResult {
     available: best.options.filter((o) => o.available).length,
     total: best.options.length,
     input: Boolean(pick?.input),
+    groups: nearGroups,
+    debug,
   };
 }
 
@@ -223,19 +441,27 @@ export class OptionsSoldOutError extends Error {}
 
 /** Detects the picker without touching the page. */
 export async function detectOptionPicker(page: Page): Promise<OptionPickResult> {
-  return page.evaluate(optionPickerInPage, "detect" as const);
+  return page.evaluate(optionPickerInPage, { mode: "detect", choose: CHOOSE_OPTION_SOURCE, add: ADD_TO_CART_SOURCE } satisfies OptionPickerArgs);
 }
 
 /**
  * Selects the first in-stock option (size, colour, …) with real input events.
  * Throws OptionsSoldOutError when every option is sold out, and a plain Error when no picker is found.
  */
-export async function selectFirstAvailableOption(page: Page): Promise<OptionPickResult> {
+export async function selectFirstAvailableOption(page: Page, mode: "mark" | "mark-unselected" = "mark", skip = 0): Promise<OptionPickResult> {
   // A newsletter popup over the page would swallow the click.
   await dismissInterstitials(page);
-  const r = await page.evaluate(optionPickerInPage, "mark" as const);
+  const args = { mode, choose: CHOOSE_OPTION_SOURCE, add: ADD_TO_CART_SOURCE, skip } satisfies OptionPickerArgs;
+  let r = await page.evaluate(optionPickerInPage, args);
+  if (r.found && r.kind === "dropdown") {
+    // Open the dropdown, then pick from the list it shows (often drawn in a popover or drawer).
+    await clickOption(page, page.locator('[data-sg-pick-trigger="1"]').first());
+    await page.waitForTimeout(800);
+    r = await page.evaluate(optionPickerInPage, { ...args, mode: "mark", allowDialogs: true } satisfies OptionPickerArgs);
+    if (r.kind === "dropdown") r = { ...r, found: false };
+  }
   if (!r.found) throw new Error("No size or option picker was found on the page.");
-  if (r.available === 0) throw new OptionsSoldOutError(`Every ${r.label} is sold out on this page.`);
+  if (r.available <= skip) throw new OptionsSoldOutError(`Every ${r.label} is sold out on this page.`);
   const loc = page.locator('[data-sg-pick="1"]').first();
   try {
     if (r.kind === "select") await loc.selectOption(r.value ?? "", { timeout: 6_000 });

@@ -1,7 +1,7 @@
 import {
   BUILTIN_FIRST_AVAILABLE_OPTION,
   DEFAULT_BROWSER_USER_AGENT,
-  FIRST_AVAILABLE_OPTION_STEP,
+  builtinStepFor,
   resolveSelectorByRules,
   type RuleDomNode,
 } from "@signalguard/core";
@@ -19,6 +19,8 @@ import { extractPrunedInteractiveDom } from "./dom-extractor.ts";
 import { explainActionError, performAction, type JourneyStep } from "./journey-runner.ts";
 import { OptionsSoldOutError } from "./option-picker.ts";
 import { dismissInterstitials } from "./interstitials.ts";
+import { BuiltinStepError, takeStepNotes } from "./commerce-steps.ts";
+import { detectBotWall, explainBotWall } from "./bot-wall.ts";
 
 export const MAX_CALIBRATION_STEPS = 6;
 /** Pruned DOM sent to the selector model. Step-relevant elements come first, so 8k is plenty and stays inside free-tier token limits. */
@@ -51,6 +53,8 @@ export interface CalibrationResult {
   duration_ms: number;
   /** What the page looked like when a step couldn't be resolved, for support and debugging. */
   diagnostics?: StepDiagnostics;
+  /** Things the built-in steps did differently or where the journey had to stop (a sign-in before checkout). */
+  notes?: string[];
 }
 
 export interface StepDiagnostics {
@@ -121,6 +125,7 @@ export async function calibrateJourney(
   let active = 0;
 
   let diagnostics: StepDiagnostics | undefined;
+  const notes: string[] = [];
   const done = (status: CalibrationResult["status"], failed: CalibrationResult["failed_step"], finalUrl: string | null): CalibrationResult => ({
     status,
     compiled_steps: compiled,
@@ -129,6 +134,7 @@ export async function calibrateJourney(
     final_url: finalUrl,
     duration_ms: Date.now() - startedAt,
     ...(diagnostics ? { diagnostics } : {}),
+    ...(notes.length ? { notes } : {}),
   });
 
   let target: URL;
@@ -168,9 +174,9 @@ export async function calibrateJourney(
 
     const res = await page.goto(target.toString(), { waitUntil: "domcontentloaded", timeout: 15_000 });
     await page.waitForLoadState("networkidle", { timeout: 6_000 }).catch(() => {});
-    const title = (await page.title().catch(() => "")).toLowerCase();
-    if (res?.headers()["cf-mitigated"] === "challenge" || title.includes("just a moment")) {
-      return done("waf_blocked", { order: 0, instruction: "Open start URL", reason: "Bot challenge page (WAF). Add a custom user agent or allowlist header." }, page.url());
+    const wall = await detectBotWall(page, res);
+    if (wall) {
+      return done("waf_blocked", { order: 0, instruction: "Open start URL", reason: explainBotWall(wall) }, page.url());
     }
 
     for (let i = 0; i < instructions.length; i++) {
@@ -181,8 +187,10 @@ export async function calibrateJourney(
       // Close newsletter and discount popups first, so they neither hide the element nor swallow the click.
       await dismissInterstitials(page);
 
-      // "Select the first available size" runs SignalGuard's own option picker on every run.
-      const builtin = FIRST_AVAILABLE_OPTION_STEP.test(instruction);
+      // Cookie banner, size, add to cart, cart and checkout steps are SignalGuard's own: they find
+      // their element afresh on every run, on any platform and in any language.
+      const builtinSelector = builtinStepFor(instruction);
+      const builtin = builtinSelector !== null;
       let dom = builtin ? "[]" : await extractPrunedInteractiveDom(page, SELECTOR_DOM_CHARS, instruction);
       // The model first; when it is unavailable or finds nothing, the element whose own words match the step.
       let ruled = builtin ? null : ruleSelectorFor(instruction, dom);
@@ -195,7 +203,7 @@ export async function calibrateJourney(
         modelPick = ruled ? null : await deps.resolveSelector(instruction, dom);
       }
       const sel: CompiledSelector | null = builtin
-        ? { action: "click", primary_selector: BUILTIN_FIRST_AVAILABLE_OPTION, fallback_selector: BUILTIN_FIRST_AVAILABLE_OPTION, input_value: null, confidence: "high" }
+        ? { action: "click", primary_selector: builtinSelector, fallback_selector: builtinSelector, input_value: null, confidence: "high" }
         : modelPick ?? ruled;
       const diagnose = async () => {
         const { count, preview } = domPreview(dom);
@@ -221,11 +229,17 @@ export async function calibrateJourney(
       if (builtin) {
         try {
           await performAction(page, step, step.primary_selector);
+          for (const n of takeStepNotes(page)) if (!notes.includes(n)) notes.push(n);
         } catch (err) {
           const reason =
             err instanceof OptionsSoldOutError
               ? `${err.message} Use an in-stock product as the start URL.`
-              : "No size or option picker was found on this page. Remove this step if the product has no options.";
+              : builtinSelector === BUILTIN_FIRST_AVAILABLE_OPTION && !(err instanceof BuiltinStepError)
+                ? "No size or option picker was found on this page. Remove this step if the product has no options."
+                : explainActionError(err);
+          // Show what the page offered, to help fix the start URL or the step.
+          dom = await extractPrunedInteractiveDom(page, SELECTOR_DOM_CHARS, instruction).catch(() => "[]");
+          await diagnose();
           compiled.push({ ...step, confidence: sel.confidence });
           return done("step_failed", { order, instruction, reason }, page.url());
         }

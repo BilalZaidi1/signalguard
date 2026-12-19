@@ -44,7 +44,7 @@ describe("journey planner", () => {
     expect(plans[0]).toMatchObject({
       kind: "checkout",
       start_url: "https://shop.example.com/products/trail-runner",
-      steps: ["Click Accept all on the cookie banner", "Click the Add to bag button", "Open the cart", "Click the Checkout button"],
+      steps: ["Accept the cookie banner", "Add the product to the cart", "Go to the cart", "Go to checkout"],
       confidence: "high",
     });
     expect(plans[1]).toMatchObject({ kind: "lead_form", name: "Newsletter signup", start_url: "https://shop.example.com/" });
@@ -68,11 +68,12 @@ describe("product form handling", () => {
       product: { ...page, productForm: { submitText: "Add to Cart — $16", hasVariantPicker: true, variantLabel: "Size: M" } },
       leadPage: null,
     });
-    expect(plans[0]!.steps.slice(0, 2)).toEqual(["Select the first available size", "Click the Add to Cart button"]);
+    expect(plans[0]!.steps.slice(0, 2)).toEqual(["Select the first available size", "Add the product to the cart"]);
   });
 });
 
-import { FIRST_AVAILABLE_OPTION_STEP, PRICE_TEXT, rankListingLinks } from "../journeys/planner.ts";
+import { PRICE_TEXT, rankListingLinks } from "../journeys/planner.ts";
+import { FIRST_AVAILABLE_OPTION_STEP } from "../journeys/builtin-steps.ts";
 import { registrableDomain, sameRegistrableDomain } from "../plans.ts";
 
 describe("registrable domains", () => {
@@ -135,7 +136,7 @@ describe("non-Shopify stores (Salesforce Commerce Cloud style)", () => {
       product: { ...page, buttons: ["Add to Wishlist", "Add to Bag"], productForm: { submitText: "Add to Bag", hasVariantPicker: true, variantLabel: "size" } },
       leadPage: null,
     });
-    expect(plans[0]!.steps).toEqual(["Select the first available size", "Click the Add to Bag button", "Open the cart", "Click the Checkout button"]);
+    expect(plans[0]!.steps).toEqual(["Select the first available size", "Add the product to the cart", "Go to the cart", "Go to checkout"]);
     expect(FIRST_AVAILABLE_OPTION_STEP.test(plans[0]!.steps[0]!)).toBe(true);
     expect(FIRST_AVAILABLE_OPTION_STEP.test("Select size M")).toBe(false);
 
@@ -147,6 +148,17 @@ describe("non-Shopify stores (Salesforce Commerce Cloud style)", () => {
       product: { ...page, buttons: ["Add to Wishlist", "Add to Bag — Rs. 2,500"] },
       leadPage: null,
     });
-    expect(noForm[0]!.steps[0]).toBe("Click the Add to Bag button");
+    expect(noForm[0]!.steps[0]).toBe("Add the product to the cart");
+    expect(noForm[0]!.confidence).toBe("high");
+
+    const wishlistOnly = planJourneysHeuristic({
+      hostname: "us.khaadi.com",
+      cmpDetected: null,
+      platform: "unknown",
+      home: { ...page, url: "https://us.khaadi.com/", buttons: [] },
+      product: { ...page, buttons: ["Add to Wishlist"] },
+      leadPage: null,
+    });
+    expect(wishlistOnly[0]!.confidence).toBe("medium");
   });
 });

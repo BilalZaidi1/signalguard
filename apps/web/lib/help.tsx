@@ -292,7 +292,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
           </li>
           <li>
             Choose <strong>Scan site &amp; plan journey</strong> to let SignalGuard read your homepage and a product page and propose a checkout journey
-            and a lead-form journey. Or start from a template, or write your own steps.
+            and a lead-form journey. Or start from a template, or write your own steps. If the scan picks the wrong product, paste an in-stock product
+            page into <strong>Start from a product page</strong> and scan again.
           </li>
           <li>
             Run <strong>calibration</strong>. It goes through the steps once and shows the element it picked for each step, how sure it was, and every event
@@ -300,12 +301,38 @@ export const HELP_ARTICLES: HelpArticle[] = [
           </li>
           <li>Tick the checks you want on every run, for example "Step 2 must fire Meta AddToCart with value and currency", then save.</li>
         </ol>
+        <h2>Built-in steps</h2>
+        <p>
+          Checkout journeys use five built-in steps. Write them exactly like this and SignalGuard finds the right element afresh on every run, in any
+          language and on any store platform, with no selector to maintain:
+        </p>
+        <ul>
+          <li>
+            <strong>Accept the cookie banner</strong>: clicks the banner's accept button, if a banner shows.
+          </li>
+          <li>
+            <strong>Select the first available size</strong> (or colour, shade…): picks the first in-stock option. When a product needs two choices, such
+            as waist and length, it picks both. Dropdown pickers are opened first.
+          </li>
+          <li>
+            <strong>Add the product to the cart</strong>: clicks the product's own Add to cart button and checks that the product reached the cart.
+          </li>
+          <li>
+            <strong>Go to the cart</strong>: opens the cart page, or the cart drawer on stores that use one.
+          </li>
+          <li>
+            <strong>Go to checkout</strong>: clicks the cart's checkout button and stops on the first checkout page. If the store asks for a sign-in, it
+            continues as a guest; if it asks for a ZIP or postal code first, it enters a sample code for the store's country. If the store only
+            allows checkout after a sign-in or registration, the journey ends there, because journeys never sign in.
+          </li>
+        </ul>
         <h2>Tips</h2>
         <ul>
           <li>Start with the cookie-banner click, so later steps run with consent.</li>
           <li>Point the journey at a product that stays in stock.</li>
           <li>Journeys stop before payment. Don't write steps that pay or place an order.</li>
           <li>If a button moves or is renamed, SignalGuard tries to find it again and notes the repair on the run.</li>
+          <li>Read the Good to know list after calibration: it says what SignalGuard worked around on the store, such as a covered checkout button it clicked directly.</li>
         </ul>
         <h2>Schedules and limits</h2>
         <ul>

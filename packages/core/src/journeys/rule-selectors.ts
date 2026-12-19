@@ -33,6 +33,7 @@ const GENERIC = new Set([
 ]);
 const FILL_STEP = /^\s*(fill|type|enter|input|write)\b/i;
 const EMAIL = /[^\s"'“”]+@[^\s"'“”]+\.[a-z]{2,}/i;
+const EMAILS = new RegExp(EMAIL.source, "gi");
 const QUOTED = /["“']([^"“”']{1,80})["”']/;
 const TEXT_FIELD = new Set(["text", "email", "tel", "search", "password", "number", "url", ""]);
 
@@ -47,14 +48,21 @@ function isTextField(n: RuleDomNode): boolean {
 /** Picks the element for a plain-English step, or null when nothing on the page clearly matches. */
 export function resolveSelectorByRules(instruction: string, nodes: RuleDomNode[]): RuleSelector | null {
   const fill = FILL_STEP.test(instruction);
-  const value = fill ? (instruction.match(EMAIL)?.[0] ?? instruction.match(QUOTED)?.[1] ?? null) : null;
+  // "Fill the your@email.com field with qa@example.com": the value is the address after "with",
+  // not the field's own placeholder address.
+  const emails = instruction.match(EMAILS) ?? [];
+  const afterWith = instruction.match(new RegExp(`\\bwith\\s+(${EMAIL.source})`, "i"))?.[1];
+  const emailValue = afterWith ?? emails[emails.length - 1] ?? null;
+  const value = fill ? (emailValue ?? instruction.match(QUOTED)?.[1] ?? null) : null;
   const words = [
     ...new Set(
-      (instruction.replace(EMAIL, " ").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+      (instruction.replace(EMAILS, " ").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
         .filter((w) => w.length > 1 && !GENERIC.has(w))
         .map(stem)
     ),
   ];
+  // An email goes into an email field even when the step names the field only by its placeholder.
+  if (fill && emailValue && !words.includes("email")) words.push("email");
   if (words.length === 0 || (fill && value === null)) return null;
   const patterns = words.map((w) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(w)}(s|es)?($|[^\\p{L}\\p{N}])`, "iu"));
 
@@ -74,6 +82,7 @@ export function resolveSelectorByRules(instruction: string, nodes: RuleDomNode[]
         ownHits++;
       } else if (re.test(meta)) score += 1;
     });
+    if (fill && emailValue && (n.type ?? "").toLowerCase() === "email") score += 2;
     if (ownHits === 0 && !(fill && score > 0)) continue; // a click needs the element's own words to match
     if (!/[#[.]/.test(n.cssPath)) score -= 0.5; // a bare tag path is the most fragile selector
     if (score > bestScore) {

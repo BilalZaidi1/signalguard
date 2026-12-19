@@ -31,12 +31,16 @@ interface CalibrationResponse {
   failed_step: { order: number; instruction: string; reason: string } | null;
   suggested_assertions: SuggestedAssertion[];
   duration_ms: number;
+  /** What the built-in steps did differently or where the journey had to stop (a sign-in before checkout). */
+  notes?: string[];
   error?: { message: string };
 }
 
+// Checkout steps use SignalGuard's built-in wording, which works on any platform and in any language.
 const TEMPLATES: Record<string, string[]> = {
-  "Shopify checkout": ["Click Accept all on the cookie banner", "Click the Add to cart button", "Open the cart", "Click the Checkout button"],
-  "Lead form": ["Click Accept all on the cookie banner", "Fill the email field with qa+signalguard@example.com", "Click the Submit button"],
+  "Checkout funnel": ["Accept the cookie banner", "Add the product to the cart", "Go to the cart", "Go to checkout"],
+  "Checkout with a size": ["Accept the cookie banner", "Select the first available size", "Add the product to the cart", "Go to the cart", "Go to checkout"],
+  "Lead form": ["Accept the cookie banner", "Fill the email field with qa+signalguard@example.com", "Click the Submit button"],
 };
 
 interface PlannedJourney {
@@ -84,10 +88,15 @@ const PLATFORM_LABEL: Record<string, string> = {
   bigcommerce: "BigCommerce",
   salesforce: "Salesforce Commerce Cloud",
   prestashop: "PrestaShop",
+  shopware: "Shopware",
+  opencart: "OpenCart",
+  ecwid: "Ecwid",
   wix: "Wix",
   squarespace: "Squarespace",
   unknown: "Custom platform",
 };
+
+const PAGE_KIND_LABEL: Record<string, string> = { home: "Start", listing: "Category", product: "Product", lead: "Form", other: "Other" };
 
 const VENDOR_LABEL: Record<string, string> = { ga4: "GA4", google_ads: "Google Ads", meta_pixel: "Meta", tiktok_pixel: "TikTok" };
 
@@ -95,7 +104,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
   const router = useRouter();
   const [name, setName] = useState("Checkout funnel");
   const [startUrl, setStartUrl] = useState(`https://${hostname}/`);
-  const [steps, setSteps] = useState<string[]>(TEMPLATES["Shopify checkout"]!);
+  const [steps, setSteps] = useState<string[]>(TEMPLATES["Checkout funnel"]!);
   const [schedule, setSchedule] = useState("daily_06");
   // Stored for later region-pinned browsing; the browser location itself isn't selectable yet.
   const region = "eu";
@@ -110,6 +119,8 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
   const [scanStage, setScanStage] = useState(0);
   const [scan, setScan] = useState<SiteScanResponse | null>(null);
   const [scanError, setScanError] = useState("");
+  /** Optional page to scan from (an in-stock product page) instead of the homepage. */
+  const [scanFrom, setScanFrom] = useState("");
   const [appliedPlan, setAppliedPlan] = useState<number | null>(null);
   const [moving, setMoving] = useState<number | null>(null);
   const [moveError, setMoveError] = useState("");
@@ -160,7 +171,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
       const res = await fetch("/api/v1/journeys/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain_id: domainId }),
+        body: JSON.stringify({ domain_id: domainId, ...(scanFrom.trim() ? { start_url: scanFrom.trim() } : {}) }),
       });
       const data = (await res.json()) as SiteScanResponse;
       if (!res.ok) setScanError(data.error?.message ?? `Scan failed (HTTP ${res.status}).`);
@@ -262,6 +273,22 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
             {scanning ? "Scanning…" : scan ? "Scan again" : "Scan site & plan journey"}
           </button>
         </div>
+        <div className="relative mt-4 max-w-xl">
+          <label htmlFor="scan-from" className="text-[12px] font-medium text-white/70">
+            Start from a product page (optional)
+          </label>
+          <input
+            id="scan-from"
+            type="url"
+            inputMode="url"
+            value={scanFrom}
+            onChange={(e) => setScanFrom(e.target.value)}
+            placeholder={`https://${hostname}/products/…`}
+            disabled={scanning}
+            className="mt-1 w-full rounded-full border border-white/25 bg-white/10 px-4 py-2 font-mono text-[13px] text-white placeholder:text-white/40 focus:border-white/60 focus:outline-none"
+          />
+          <p className="mt-1 text-[12px] text-white/60">Leave empty to start from the homepage. Paste an in-stock product URL if the scan picks the wrong product or can&apos;t find one.</p>
+        </div>
 
         {scanning && (
           <ol className="relative mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -314,10 +341,25 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
               </div>
             )}
             {moveError && <p role="alert" className="rounded-[14px] bg-white/15 px-4 py-3 text-[14px]">{moveError}</p>}
-            {scan.plans.length === 0 && (scan.offsite_plans?.length ?? 0) === 0 && (
+            {(scan.message || (scan.plans.length === 0 && (scan.offsite_plans?.length ?? 0) === 0)) && (
               <p className="rounded-[14px] bg-white/15 px-4 py-3 text-[14px]">
-                {scan.message ?? "No product page or form with an email field was found. Enter an in-stock product URL and the steps yourself."}
+                {scan.message ?? "No product page or form with an email field was found. Paste an in-stock product URL above and scan again, or enter the steps yourself."}
               </p>
+            )}
+            {scan.pages_visited.length > 0 && (
+              <details className="rounded-[14px] bg-white/10 px-4 py-3 text-[13px]">
+                <summary className="cursor-pointer font-medium">Pages the scan read ({scan.pages_visited.length})</summary>
+                <ul className="mt-2 space-y-1">
+                  {scan.pages_visited.map((v, i) => (
+                    <li key={`${v.url}-${i}`} className="flex min-w-0 gap-2">
+                      <span className="w-16 shrink-0 text-white/60">{PAGE_KIND_LABEL[v.kind] ?? v.kind}</span>
+                      <a href={v.url} target="_blank" rel="noreferrer" className="truncate underline decoration-white/30 underline-offset-2 hover:decoration-white">
+                        {v.title || v.url}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             )}
           </div>
         )}
@@ -404,6 +446,17 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
                   {result.status === "waf_blocked" ? "Blocked by a bot challenge" : `Step ${result.failed_step.order} failed: “${result.failed_step.instruction}”`}
                 </p>
                 <p className="mt-1">{result.failed_step.reason} Edit the step wording and re-run.</p>
+              </div>
+            )}
+
+            {result.notes && result.notes.length > 0 && (
+              <div role="status" className="rounded-[18px] border border-border-hairline bg-subtle px-5 py-4 text-[13px] text-ink-secondary">
+                <p className="font-semibold text-ink-primary">Good to know</p>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  {result.notes.map((note) => (
+                    <li key={note}>{note}</li>
+                  ))}
+                </ul>
               </div>
             )}
 

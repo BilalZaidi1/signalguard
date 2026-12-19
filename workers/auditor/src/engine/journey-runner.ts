@@ -1,4 +1,11 @@
-import { BUILTIN_FIRST_AVAILABLE_OPTION, DEFAULT_BROWSER_USER_AGENT, resolveSelectorByRules, type RuleDomNode } from "@signalguard/core";
+import {
+  BUILTIN_ADD_TO_CART,
+  BUILTIN_FIRST_AVAILABLE_OPTION,
+  DEFAULT_BROWSER_USER_AGENT,
+  isBuiltinSelector,
+  resolveSelectorByRules,
+  type RuleDomNode,
+} from "@signalguard/core";
 import type { Browser, Page } from "playwright";
 import { installEvaluateShim } from "./browser-shim.ts";
 import {
@@ -13,7 +20,9 @@ import {
 } from "@signalguard/core";
 import { extractPrunedInteractiveDom } from "./dom-extractor.ts";
 import { resolveSelectorWithGpt } from "./ai-selectors.ts";
-import { detectOptionPicker, selectFirstAvailableOption } from "./option-picker.ts";
+import { OptionsSoldOutError, detectOptionPicker } from "./option-picker.ts";
+import { BuiltinStepError, findAddToCart, runBuiltinStep } from "./commerce-steps.ts";
+import { detectBotWall } from "./bot-wall.ts";
 import { dismissInterstitials, isClickIntercepted } from "./interstitials.ts";
 import type { LlmConfig } from "@signalguard/core";
 
@@ -54,6 +63,11 @@ async function isElementOutOfStock(page: Page, selector: string, stepDesc: strin
     const picker = await detectOptionPicker(page).catch(() => null);
     return Boolean(picker?.found && picker.total > 0 && picker.available === 0);
   }
+  if (selector === BUILTIN_ADD_TO_CART) {
+    const add = await findAddToCart(page).catch(() => null);
+    return Boolean(add?.found && add.soldOut);
+  }
+  if (isBuiltinSelector(selector)) return false;
   if (!CART_STEP_HINT.test(stepDesc)) return false;
   try {
     const loc = page.locator(selector).first();
@@ -78,8 +92,9 @@ export async function performAction(page: Page, step: JourneyStep, selector: str
     return;
   }
 
-  if (selector === BUILTIN_FIRST_AVAILABLE_OPTION) {
-    await selectFirstAvailableOption(page);
+  // Built-in steps (cookie banner, size, add to cart, cart, checkout) find their element afresh on every run.
+  if (isBuiltinSelector(selector)) {
+    await runBuiltinStep(page, selector);
     return;
   }
 
@@ -113,6 +128,7 @@ export async function performAction(page: Page, step: JourneyStep, selector: str
 
 /** Turns Playwright's call log into a reason a store owner can act on. */
 export function explainActionError(err: unknown): string {
+  if (err instanceof BuiltinStepError || err instanceof OptionsSoldOutError) return err.message;
   const msg = err instanceof Error ? err.message : String(err);
   if (/intercepts pointer events/i.test(msg)) {
     return "Something on the page, such as a popup or overlay, covered the element and SignalGuard couldn't close it.";
@@ -201,18 +217,12 @@ export async function runScheduledJourney(
     });
     await page.waitForLoadState("networkidle", { timeout: 6_000 }).catch(() => {});
 
-    // WAF Challenge Check
-    const title = (await page.title().catch(() => "")).toLowerCase();
-    const status = res?.status() ?? 200;
-    const isWaf =
-      res?.headers()["cf-mitigated"] === "challenge" ||
-      title.includes("just a moment") ||
-      ((status === 403 || status === 429) && title.includes("access denied"));
-
-    if (isWaf) {
+    // Bot walls (Cloudflare, DataDome, HUMAN, Imperva, Akamai…) and store password pages.
+    const wall = await detectBotWall(page, res);
+    if (wall) {
       return {
         status: "waf_blocked",
-        waf_signature: `WAF Challenge (HTTP ${status})`,
+        waf_signature: wall.signature,
         violations: [],
         step_events: stepEvents,
         console_errors: consoleErrors,
@@ -253,6 +263,27 @@ export async function runScheduledJourney(
       let executed = false;
       let lastError: unknown = null;
 
+      if (isBuiltinSelector(step.primary_selector)) {
+        // Built-in steps run once and are never "healed": they re-detect the page themselves.
+        try {
+          await performAction(page, step, step.primary_selector);
+          executed = true;
+        } catch (err) {
+          if (err instanceof OptionsSoldOutError) {
+            return {
+              status: "blocked_oos",
+              waf_signature: null,
+              violations: [],
+              step_events: stepEvents,
+              console_errors: [...consoleErrors, `JOURNEY_STEP_OOS: step ${step.order}: ${err.message}`],
+              selector_heal_log: healLog,
+              updated_steps: healLog.length > 0 ? mutatedSteps : null,
+              duration_ms: Date.now() - startedAt,
+            };
+          }
+          lastError = err;
+        }
+      } else
       // Attempt 1: Saved primary selector ($0 LLM cost)
       try {
         await performAction(page, step, step.primary_selector);
@@ -266,9 +297,8 @@ export async function runScheduledJourney(
           lastError = err;
           // Attempt 3: single-pass selector self-healing, by the AI model when a key is set and
           // otherwise by matching the step's words. Built-in steps re-detect the page on every run already.
-          const builtin = step.primary_selector === BUILTIN_FIRST_AVAILABLE_OPTION;
-          const prunedDom = builtin ? "[]" : await extractPrunedInteractiveDom(page, 8_000, step.natural_desc);
-          const aiHealed = params.llm && !builtin
+          const prunedDom = await extractPrunedInteractiveDom(page, 8_000, step.natural_desc);
+          const aiHealed = params.llm
             ? await resolveSelectorWithGpt({
             llm: params.llm,
             naturalDesc: step.natural_desc,
@@ -282,7 +312,7 @@ export async function runScheduledJourney(
             : null;
           // Without an answer from the model, the element whose own words match the step.
           let ruled: ReturnType<typeof resolveSelectorByRules> = null;
-          if (!aiHealed && !builtin) {
+          if (!aiHealed) {
             try {
               ruled = resolveSelectorByRules(step.natural_desc, JSON.parse(prunedDom) as RuleDomNode[]);
             } catch {

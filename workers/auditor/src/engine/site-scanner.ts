@@ -2,6 +2,7 @@ import type { Browser, Page } from "playwright";
 import {
   DEFAULT_BROWSER_USER_AGENT,
   PRICE_TEXT,
+  SOLD_OUT_SOURCE,
   assertPublicHostnameDns,
   detectPlatform,
   findLeadForm,
@@ -18,6 +19,9 @@ import {
 import { detectAndClickCmp } from "../cmp/registry.ts";
 import { installEvaluateShim } from "./browser-shim.ts";
 import { detectOptionPicker } from "./option-picker.ts";
+import { findAddToCart } from "./commerce-steps.ts";
+import { detectBotWall, explainBotWall } from "./bot-wall.ts";
+import { catalogApiProducts, sitemapProductCandidates } from "./product-discovery.ts";
 
 export interface SiteScanInput {
   startUrl: string;
@@ -50,7 +54,15 @@ const LEAD_PATH = /\/(contact|demo|quote|get-started|request|book|newsletter|sig
 /** Crawl budget, so the scan fits the web app's request timeout. */
 const CRAWL_BUDGET_MS = 50_000;
 
-type PageExtras = { addButtons: number; classicForm: boolean };
+type PageExtras = {
+  /** Main Add to cart buttons on the page (outside recommendation grids and quick views). */
+  addButtons: number;
+  classicForm: boolean;
+  /** The main Add to cart button reads "Sold out" or similar. */
+  soldOut: boolean;
+  /** Structured data marks the page as a list of products (a category page), not one product. */
+  listing: boolean;
+};
 
 /** Reads links, buttons, forms, product signals and platform hints from the current page. */
 async function readPage(page: Page): Promise<ScannedPage & PageExtras> {
@@ -113,12 +125,14 @@ async function readPage(page: Page): Promise<ScannedPage & PageExtras> {
     hints.push(...Array.from(document.querySelectorAll('link[rel="stylesheet"]')).slice(0, 20).map((l) => (l as HTMLLinkElement).href));
 
     // Product signals: structured data, and the main Add to cart button outside recommendation grids.
+    const ld = Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map((s) => s.textContent ?? "");
+    const ldListing = ld.some((t) => /"@type"\s*:\s*"(https?:\/\/schema\.org\/)?(ItemList|CollectionPage|OfferCatalog|SearchResultsPage)"/.test(t));
+    const microdataProducts = document.querySelectorAll('[itemtype*="schema.org/Product"]').length;
     const isProduct =
-      Array.from(document.querySelectorAll('script[type="application/ld+json"]')).some((s) =>
-        /"@type"\s*:\s*(\[[^\]]*?)?"(https?:\/\/schema\.org\/)?Product(Group)?"/.test(s.textContent ?? "")
-      ) ||
+      (!ldListing && ld.some((t) => /"@type"\s*:\s*(\[[^\]]*?)?"(https?:\/\/schema\.org\/)?Product(Group)?"/.test(t))) ||
       /product/i.test(document.querySelector('meta[property="og:type"]')?.getAttribute("content") ?? "") ||
-      Boolean(document.querySelector('[itemtype*="schema.org/Product"]'));
+      microdataProducts === 1;
+    const listing = ldListing || microdataProducts > 2;
     const ADD = /^(add to (cart|bag|basket|trolley)|add\b(?! to (wish|fav|compare|list|registry))|buy now|in den warenkorb|ajouter au panier|añadir al carrito|aggiungi al carrello|toevoegen aan winkelwagen)/i;
     const NOT_MAIN = 'header, footer, nav, [role="dialog"], [aria-modal="true"], [class*="recommend" i], [class*="related" i], [class*="upsell" i], [class*="cross-sell" i], [class*="recently" i], [class*="quick" i], [class*="mini-cart" i], [class*="minicart" i], [class*="drawer" i]';
     const label = (b: Element) => (b instanceof HTMLInputElement ? b.value : text(b)) || b.getAttribute("aria-label") || "";
@@ -141,14 +155,32 @@ async function readPage(page: Page): Promise<ScannedPage & PageExtras> {
     } else if (mainAdd) {
       productForm = { submitText: label(mainAdd).slice(0, 40), hasVariantPicker: false, variantLabel: "" };
     }
-    return { title: document.title, links, buttons, forms, hints, productForm, isProduct, addButtons: addButtons.length, classicForm: Boolean(pf) };
+    return { title: document.title, links, buttons, forms, hints, productForm, isProduct, listing, addButtons: addButtons.length, classicForm: Boolean(pf) };
   }, PRICE_TEXT.source);
 
-  // Size and colour pickers drawn outside a product form (Salesforce Commerce Cloud, custom themes).
+  // The main Add to cart button in any language and on any platform (the same finder the journey uses).
+  const add = await findAddToCart(page).catch(() => null);
   let productForm = data.productForm;
-  if (productForm && !data.classicForm) {
+  if (!productForm && add?.found) {
+    productForm = { submitText: add.label.slice(0, 40), hasVariantPicker: false, variantLabel: "" };
+  }
+  // Size and colour pickers, inside the product form or drawn outside it (Salesforce Commerce Cloud,
+  // custom themes, stores that hide the Add to cart button until a size is chosen).
+  let allOptionsSoldOut = false;
+  if (productForm || data.isProduct) {
     const picker = await detectOptionPicker(page).catch(() => null);
-    if (picker?.found) productForm = { ...productForm, hasVariantPicker: true, variantLabel: picker.label };
+    // Every size struck through (Gymshark, Salesforce stores): the product is sold out.
+    // (With two groups, one group's sizes can depend on the colour chosen in the other.)
+    allOptionsSoldOut = Boolean(picker?.found && picker.kind !== "dropdown" && picker.groups <= 1 && picker.total >= 2 && picker.available === 0);
+    // A one-size product counts when its Add to cart button waits for the size to be chosen.
+    const waits = Boolean(add?.needsOption || add?.disabled);
+    if (picker?.found && (picker.kind === "dropdown" || picker.total >= 2 || (picker.total >= 1 && waits))) {
+      productForm = {
+        submitText: productForm?.submitText ?? "",
+        hasVariantPicker: true,
+        variantLabel: picker.label || productForm?.variantLabel || "",
+      };
+    }
   }
   return {
     url: page.url(),
@@ -159,9 +191,26 @@ async function readPage(page: Page): Promise<ScannedPage & PageExtras> {
     platformHints: data.hints,
     productForm,
     isProduct: data.isProduct,
-    addButtons: data.addButtons,
+    addButtons: add?.found ? add.count : data.addButtons,
     classicForm: data.classicForm,
+    soldOut: Boolean(add?.found && add.soldOut) || allOptionsSoldOut || (!add?.found && data.isProduct && (await notifyMeShown(page))),
+    listing: data.listing,
   };
+}
+
+/** A product page whose buy button reads "Notify me" or "Sold out" instead of Add to cart. */
+async function notifyMeShown(page: Page): Promise<boolean> {
+  return page
+    .evaluate((src: string) => {
+      const SOLD = new RegExp(src, "iu");
+      return Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"]')).some((b) => {
+        const r = (b as HTMLElement).getBoundingClientRect();
+        if (r.width < 40 || r.height < 16 || b.closest("header, footer, nav, [role='dialog']")) return false;
+        const t = ((b as HTMLElement).innerText || (b as HTMLInputElement).value || "").normalize("NFD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
+        return t.length <= 40 && SOLD.test(t);
+      });
+    }, SOLD_OUT_SOURCE)
+    .catch(() => false);
 }
 
 /** Late script redirects can replace the page mid-read; wait for the new page and read it once more. */
@@ -178,10 +227,27 @@ async function readPageSettled(page: Page): Promise<ScannedPage & PageExtras> {
 
 /** A real product page: structured data, a classic product form, or one main Add to cart button (not a grid of them). */
 function looksLikeProduct(p: ScannedPage & PageExtras): boolean {
-  return Boolean(p.isProduct || p.classicForm || (p.productForm?.submitText && p.addButtons <= 2));
+  if (p.addButtons > 3) return false;
+  return Boolean((p.isProduct && !p.listing) || p.classicForm || (p.productForm?.submitText && p.addButtons <= 2 && !p.listing));
 }
 
 const hostKey = (h: string) => h.toLowerCase().replace(/^www\./, "");
+
+/** Why the scan planned less than a checkout journey, in words a store owner can act on. */
+function planMessage(plans: PlannedJourney[], productTries: number, soldOut: number): string | null {
+  if (plans.some((p) => p.kind === "checkout")) return null;
+  if (soldOut > 0) {
+    return `The product page${soldOut === 1 ? "" : "s"} SignalGuard opened ${soldOut === 1 ? "was" : "were"} sold out, so no checkout journey was planned. Scan again from an in-stock product page's URL.`;
+  }
+  if (plans.length > 0) {
+    return productTries > 0
+      ? "No Add to cart button was found on the product pages SignalGuard opened, so only a form journey was planned. To monitor checkout, scan again from an in-stock product page's URL."
+      : "No product page was found from the homepage, so only a form journey was planned. To monitor checkout, scan again from an in-stock product page's URL.";
+  }
+  return productTries > 0
+    ? `Opened ${productTries} page${productTries === 1 ? "" : "s"} that looked like products, but none had an Add to cart button, and no form with an email field was found. Scan again from an in-stock product page's URL, or enter the steps yourself.`
+    : "No product page or form with an email field was found. Scan again from an in-stock product page's URL, or enter the steps yourself.";
+}
 
 /**
  * Light crawl for journey planning: homepage, then up to three product candidates (via a
@@ -258,10 +324,8 @@ export async function scanSiteForJourneys(
     const timeLeft = () => deadline - Date.now();
 
     const res = await open(start.toString());
-    const title = (await page.title().catch(() => "")).toLowerCase();
-    if (res?.headers()["cf-mitigated"] === "challenge" || title.includes("just a moment")) {
-      return result("waf_blocked", { message: "The site showed a bot challenge. Add a custom user agent or allowlist header in the domain settings." });
-    }
+    const wall = await detectBotWall(page, res);
+    if (wall) return result("waf_blocked", { message: explainBotWall(wall) });
 
     const cmp = await detectAndClickCmp(page, "detect_only").catch(() => ({ detected: null, clicked: false }));
     const home = await readPageSettled(page);
@@ -276,22 +340,50 @@ export async function scanSiteForJourneys(
     const platform = detectPlatform(home.platformHints);
 
     const tried = new Set<string>([home.url]);
-    /** Opens candidates in rank order and returns the first real product page. */
+    let soldOutSeen = 0;
+    /** Opens candidates in rank order and returns the first in-stock product page. */
     const tryProducts = async (urls: string[], max: number): Promise<(ScannedPage & PageExtras) | null> => {
       for (const url of urls.filter((u) => !tried.has(u)).slice(0, max)) {
         if (timeLeft() < 10_000) return null;
         tried.add(url);
         if (!(await open(url).then(() => true, () => false))) continue;
+        // A product page can redirect to a bot wall too; stop reading pages that aren't the store's.
+        if (await detectBotWall(page, null)) continue;
         const p = await readPageSettled(page).catch(() => null);
         if (!p) continue;
         const ok = looksLikeProduct(p);
+        if (ok && p.soldOut) soldOutSeen++;
         visited.push({ kind: ok ? "product" : "other", url: p.url, title: p.title });
-        if (ok) return p;
+        if (ok && !p.soldOut) return p;
       }
       return null;
     };
+    /** Back on the store's origin, so same-origin catalog requests work after a failed navigation. */
+    const onStore = async () => {
+      try {
+        if (new URL(page.url()).hostname === crawlHost) return true;
+      } catch {
+        // about:blank or an error page
+      }
+      return open(home.url).then(() => true, () => false);
+    };
 
-    let product = await tryProducts(rankProductLinks(home.links, crawlHost), 3);
+    // The start URL may already be a product page (a user can scan from one). A homepage with a
+    // featured product is only a last resort: a real product page makes a steadier journey.
+    const homeIsProduct = looksLikeProduct(home) && !home.soldOut;
+    const rootLike = /^\/([a-z]{2}([-_][a-z]{2})?\/?)?$/i.test(new URL(home.url).pathname);
+    let product: (ScannedPage & PageExtras) | null = homeIsProduct && !rootLike ? home : null;
+    if (!product) {
+      // The platform's own catalog knows which products are in stock.
+      const api = await catalogApiProducts(page, platform).catch(() => ({ urls: [] as string[] }));
+      product = await tryProducts(api.urls, 3);
+    }
+    if (!product) product = await tryProducts(rankProductLinks(home.links, crawlHost), 3);
+    if (!product && timeLeft() > 18_000 && (await onStore())) {
+      // Sitemaps list every product on almost any platform.
+      const sm = await sitemapProductCandidates(page, crawlHost, Math.min(9_000, timeLeft() - 15_000));
+      product = await tryProducts(sm.urls, 3);
+    }
     if (!product) {
       for (const listingUrl of rankListingLinks(home.links, crawlHost).slice(0, 2)) {
         if (timeLeft() < 15_000) break;
@@ -305,6 +397,8 @@ export async function scanSiteForJourneys(
         if (product) break;
       }
     }
+
+    if (!product && homeIsProduct) product = home;
 
     // Lead page: only look further when the homepage has no email form.
     let leadPage: ScannedPage | null = null;
@@ -335,12 +429,7 @@ export async function scanSiteForJourneys(
       cmp_detected: cmp.detected,
       plans,
       plan_source: source,
-      message:
-        plans.length > 0
-          ? null
-          : productTries > 0
-            ? `Opened ${productTries} page${productTries === 1 ? "" : "s"} that looked like products, but none had an Add to cart button, and no form with an email field was found. Enter an in-stock product URL and the steps yourself.`
-            : "No product page or form with an email field was found from the homepage. Enter an in-stock product URL and the steps yourself.",
+      message: planMessage(plans, productTries, soldOutSeen),
     });
   } catch (err) {
     return result("error", { message: err instanceof Error ? err.message.split("\n")[0]! : "Unexpected error" });

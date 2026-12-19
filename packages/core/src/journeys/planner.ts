@@ -3,8 +3,22 @@
 
 import { z } from "zod";
 import { chatJson, type LlmConfig } from "../llm.ts";
+import { BUILTIN_STEP_TEXT } from "./builtin-steps.ts";
+import { BUY_NOW, CART_PATH, CHOOSE_OPTION, isAddToCartLabel, normalizeLabel } from "./commerce-words.ts";
 
-export type SitePlatform = "shopify" | "woocommerce" | "magento" | "bigcommerce" | "salesforce" | "prestashop" | "wix" | "squarespace" | "unknown";
+export type SitePlatform =
+  | "shopify"
+  | "woocommerce"
+  | "magento"
+  | "bigcommerce"
+  | "salesforce"
+  | "prestashop"
+  | "shopware"
+  | "opencart"
+  | "wix"
+  | "squarespace"
+  | "ecwid"
+  | "unknown";
 
 export interface ScannedLink {
   text: string;
@@ -63,8 +77,11 @@ export function detectPlatform(hints: string[]): SitePlatform {
   if (/magento|mage\/|static\/version/.test(h)) return "magento";
   if (/bigcommerce|cdn\d*\.bigcommerce/.test(h)) return "bigcommerce";
   if (/prestashop/.test(h)) return "prestashop";
+  if (/shopware/.test(h)) return "shopware";
+  if (/catalog\/view\/(theme|javascript)|route=(common|product)\/|opencart/.test(h)) return "opencart";
   if (/wix\.com|wixstatic/.test(h)) return "wix";
   if (/squarespace/.test(h)) return "squarespace";
+  if (/ecwid/.test(h)) return "ecwid";
   return "unknown";
 }
 
@@ -156,17 +173,7 @@ export function rankListingLinks(links: ScannedLink[], hostname: string): string
   return [...scored.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k);
 }
 
-/**
- * Steps written as "Select the first available size" run with a built-in option picker
- * on every run (it skips sold-out sizes), instead of a selector compiled once.
- */
-export const FIRST_AVAILABLE_OPTION_STEP = /^select (the )?first (available|in[- ]stock)\b/i;
-/** Stored in place of a CSS selector for those steps. */
-export const BUILTIN_FIRST_AVAILABLE_OPTION = "sg:first-available-option";
-
-const ADD_TO_CART = /^(add to (cart|bag|basket|trolley)|add\b(?! to (wish|fav|compare|list|registry))|buy now|in den warenkorb|ajouter au panier|añadir al carrito|aggiungi al carrello|toevoegen aan winkelwagen)/i;
-const CHECKOUT = /^(check ?out|proceed to checkout|go to checkout|secure checkout|zur kasse|commander|finalizar compra)/i;
-const CART_LINK = /\/(cart|basket|bag)(\/|$|\?)/i;
+const CART_LINK = CART_PATH;
 
 function tidy(text: string) {
   return text.replace(/\s+/g, " ").trim().slice(0, 40);
@@ -181,35 +188,40 @@ export function findLeadForm(page: ScannedPage | null): ScannedForm | null {
   );
 }
 
-/** Rule-based plan. Always available; also the fallback when the AI planner is off or fails. */
+/**
+ * Rule-based plan. Always available, and the only source of checkout plans: their steps are
+ * SignalGuard's built-in steps, which find the cookie banner, size picker, Add to cart button,
+ * cart and checkout button afresh on every run, in any language and on any platform.
+ */
 export function planJourneysHeuristic(scan: SiteScan): PlannedJourney[] {
   const plans: PlannedJourney[] = [];
-  const consentStep = scan.cmpDetected ? ["Click Accept all on the cookie banner"] : [];
+  const consentStep = scan.cmpDetected ? [BUILTIN_STEP_TEXT.acceptCookies] : [];
 
   if (scan.product) {
     const notes: string[] = [];
     const form = scan.product.productForm;
-    const formLabel = form?.submitText && !/^(sold out|unavailable|select|choose)/i.test(form.submitText.trim()) ? form.submitText : null;
-    const addBtn = formLabel ?? scan.product.buttons.find((b) => ADD_TO_CART.test(b.trim()) && !/quick/i.test(b));
-    const addLabel = addBtn ? tidy(addBtn).replace(/\s*[-–—·|]\s*([$€£₨₹]|rs\.?|pkr).*$/i, "") : "Add to cart";
-    if (!addBtn) notes.push("No Add to cart button text was found on the product page; check the product is in stock.");
+    const formLabel = form?.submitText && isAddToCartLabel(form.submitText) ? form.submitText : null;
+    const addBtn = formLabel ?? scan.product.buttons.find((b) => isAddToCartLabel(b) && !/quick/i.test(b));
+    // "Select a size" until a size is chosen: the Add to cart button appears after the size step.
+    const addAfterChoice = Boolean(form?.hasVariantPicker && (!form.submitText || CHOOSE_OPTION.test(normalizeLabel(form.submitText))));
+    if (!addBtn && !addAfterChoice) {
+      notes.push(
+        scan.product.buttons.some((b) => BUY_NOW.test(normalizeLabel(b)))
+          ? "This product only has a Buy now button, which skips the cart; the cart step will find an empty cart."
+          : "No Add to cart button text was read on the product page; run a calibration to check the product is in stock."
+      );
+    }
     const variantStep =
       form?.hasVariantPicker ? [`Select the first available ${tidy(form.variantLabel.split(":")[0] ?? "").toLowerCase() || "size"}`] : [];
-    const cartViaLink = scan.product.links.some((l) => CART_LINK.test(l.href)) || scan.home.links.some((l) => CART_LINK.test(l.href));
-    const steps = [
-      ...consentStep,
-      ...variantStep,
-      `Click the ${addLabel} button`,
-      cartViaLink ? "Open the cart" : "Open the cart drawer",
-      "Click the Checkout button",
-    ];
+    const steps = [...consentStep, ...variantStep, BUILTIN_STEP_TEXT.addToCart, BUILTIN_STEP_TEXT.openCart, BUILTIN_STEP_TEXT.checkout];
+    notes.push("Stops on the first checkout page: SignalGuard never enters payment details or places an order.");
     if (scan.platform === "shopify") notes.push("Shopify store: the checkout step lands on Shopify's hosted checkout.");
     plans.push({
       kind: "checkout",
       name: "Checkout funnel",
       start_url: scan.product.url,
       steps,
-      confidence: addBtn ? "high" : "medium",
+      confidence: addBtn || addAfterChoice ? "high" : "medium",
       notes,
     });
   }
@@ -220,7 +232,8 @@ export function planJourneysHeuristic(scan: SiteScan): PlannedJourney[] {
     const emailField = form.fields.find((x) => x.type === "email" || /e-?mail/i.test(x.label));
     const steps = [
       ...consentStep,
-      `Fill the ${emailField?.label ? tidy(emailField.label) : "email"} field with qa+signalguard@example.com`,
+      // A placeholder address ("your@email.com") is no name for the field.
+      `Fill the ${emailField?.label && !/@/.test(emailField.label) ? tidy(emailField.label) : "email"} field with qa+signalguard@example.com`,
       `Click the ${form.submitText ? tidy(form.submitText) : "Submit"} button`,
     ];
     plans.push({
@@ -288,44 +301,38 @@ function pageDigest(p: ScannedPage | null) {
 }
 
 /**
- * AI plan on top of the heuristic one. The model may only use start URLs that the
- * crawl actually visited, and its output is validated; anything off falls back.
+ * Checkout plans come from the rules (built-in steps). When a key is set, the AI may word the
+ * lead-form plan, using only start URLs the crawl actually visited; its output is validated and
+ * anything off falls back to the rule-based plan.
  */
 export async function planJourneys(scan: SiteScan, llm: LlmConfig | null): Promise<{ plans: PlannedJourney[]; source: "ai" | "rules" }> {
   const fallback = planJourneysHeuristic(scan);
-  if (!llm) return { plans: fallback, source: "rules" };
+  const ruleLead = fallback.find((p) => p.kind === "lead_form");
+  if (!llm || !ruleLead) return { plans: fallback, source: "rules" };
 
-  const allowedStarts = new Set([scan.home.url, scan.product?.url, scan.leadPage?.url].filter(Boolean) as string[]);
+  const allowedStarts = new Set([scan.home.url, scan.leadPage?.url].filter(Boolean) as string[]);
   const raw = await chatJson(llm, {
     schemaName: "journey_plan",
     schema: AI_SCHEMA,
     temperature: 0,
     system: [
-      "You plan synthetic browser journeys that verify e-commerce tracking pixels fire on key steps.",
-      "Write each step as one short plain-English instruction a browser agent can execute: 'Click the <exact visible button text> button', 'Open the cart', 'Fill the <field> field with <value>'.",
-      "Use the exact button texts seen in the crawl. Start with accepting the cookie banner when a CMP is present.",
-      "For the add-to-cart step use main_product_form.submitText when present, never a 'Quick add' button from a recommendations grid. If main_product_form.hasVariantPicker, add the step 'Select the first available <variantLabel, e.g. size>' with exactly that wording before adding to cart.",
-      "A checkout journey starts on the product page and stops at the first checkout page: never enter payment details or place an order.",
-      "For lead forms use the email qa+signalguard@example.com and never fill passwords or payment fields.",
+      "You plan a synthetic browser journey that fills in and submits a lead or newsletter form, to verify tracking pixels fire on submit.",
+      "Write each step as one short plain-English instruction a browser agent can execute: 'Fill the <field label> field with <value>', 'Click the <exact visible button text> button'.",
+      "Fill every field that looks required (name, email, phone, company, message) with obvious test data: name SignalGuard Test, email qa+signalguard@example.com, phone +15555550100, company SignalGuard QA, message 'SignalGuard test, please ignore'.",
+      "Never fill passwords or payment fields. Start with 'Accept the cookie banner' when a CMP is present.",
       `start_url must be one of: ${[...allowedStarts].join(", ")}.`,
-      "Return 1-3 journeys, best first. Omit a journey type when the crawl gives no evidence for it.",
+      "Return exactly one journey of kind lead_form, or none when the crawl shows no usable form.",
     ].join("\n"),
     user: JSON.stringify({
       hostname: scan.hostname,
-      platform: scan.platform,
       cmp_detected: scan.cmpDetected,
       home: pageDigest(scan.home),
-      product: pageDigest(scan.product),
       lead_page: pageDigest(scan.leadPage),
-      rule_based_draft: fallback,
+      rule_based_draft: ruleLead,
     }),
   });
   const parsed = AiPlanSchema.safeParse(raw);
-  if (!parsed.success) return { plans: fallback, source: "rules" };
-  const plans: PlannedJourney[] = parsed.data.journeys.filter((j) => allowedStarts.has(j.start_url));
-  if (plans.length === 0) return { plans: fallback, source: "rules" };
-  // Keep any journey type the crawl proved exists but the model left out.
-  for (const rule of fallback) if (!plans.some((p) => p.kind === rule.kind)) plans.push(rule);
-  plans.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "checkout" ? -1 : 1));
-  return { plans, source: "ai" };
+  const aiLead = parsed.success ? parsed.data.journeys.find((j) => j.kind === "lead_form" && allowedStarts.has(j.start_url)) : undefined;
+  if (!aiLead) return { plans: fallback, source: "rules" };
+  return { plans: [...fallback.filter((p) => p.kind !== "lead_form"), aiLead], source: "ai" };
 }

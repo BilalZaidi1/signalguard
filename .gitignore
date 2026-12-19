@@ -8,3 +8,4 @@ dist/
 *.zip
 *.tsbuildinfo
 next-env.d.ts
+bench-results/
