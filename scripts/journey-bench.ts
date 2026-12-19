@@ -222,6 +222,8 @@ async function main() {
   const outFile = path.join(outDir, `${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
   await fs.writeFile(outFile, JSON.stringify(results, null, 1));
   console.log(`\n${summarize(results)}\n\nSaved ${outFile}`);
+  // A pending request timer from a store can keep Node alive for minutes after the last store.
+  process.exit(0);
 }
 
 main().catch((e) => {

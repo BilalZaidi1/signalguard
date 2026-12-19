@@ -135,9 +135,14 @@ export function addToCartInPage(arg: AddFinderArgs): AddButtonInfo {
     }
     return false;
   };
+  // A button's own class only excludes it when it names a quick-view or quick-add button: stores hang
+  // script hooks such as js-can-trigger-upsell on the main button (Glossier).
+  const SELF_EXCLUDED =
+    '[class*="quick-view" i], [class*="quickview" i], [class*="quick-add" i], [class*="quickadd" i], [class*="quick-shop" i], [class*="quickshop" i]';
   /** Inside an excluded area. The page root never counts: stores put words like "carousel" in <html> and <body> classes. */
   const excluded = (el: Element) => {
-    for (let a: Element | null = el; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+    if (el.matches(SELF_EXCLUDED)) return true;
+    for (let a: Element | null = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
       if (a.matches(EXCLUDED) || (a.matches(GRIDLIKE) && severalProducts(a))) return true;
     }
     return false;
@@ -564,12 +569,17 @@ export function cartTargetInPage(arg: { cartPath: string; cartWord: string }): C
 
   // No cart URL: tag the header's cart button (it opens a drawer).
   document.querySelectorAll("[data-sg-cart]").forEach((e) => e.removeAttribute("data-sg-cart"));
-  const icon = Array.from(document.querySelectorAll('header button, header [role="button"], header a, nav button, [class*="header" i] button'))
+  // The page's top bar: a header-like element (or one itself, such as NA-KD's sg-header-cart-button
+  // link outside any <header>), or the top 200px of the document.
+  const TOP_BAR = 'header, nav, [role="banner"], [class*="header" i], [id*="header" i], [class*="topbar" i], [class*="navbar" i]';
+  const NOT_ICON = /wish|favou?rite|account|login|\badd\b|hinzufugen|ajouter|anadir|aggiungi|toevoegen|lagg i|laeg i|legg i|dodaj/i;
+  const icon = Array.from(document.querySelectorAll('a, button, [role="button"]'))
     .filter((el) => {
       const r = (el as HTMLElement).getBoundingClientRect();
-      return r.width > 4 && r.height > 4 && window.getComputedStyle(el).visibility !== "hidden";
+      if (r.width <= 4 || r.height <= 4 || window.getComputedStyle(el).visibility === "hidden") return false;
+      return Boolean(el.closest(TOP_BAR)) || r.top + window.scrollY < 200;
     })
-    .find((el) => CW.test(labelOf(el)) && !/wish|favou?rite/i.test(labelOf(el)));
+    .find((el) => CW.test(labelOf(el)) && !NOT_ICON.test(labelOf(el)));
   if (icon) {
     icon.setAttribute("data-sg-cart", "1");
     return { url: null, via: null, iconMarked: true };
@@ -586,14 +596,16 @@ export function cartIconInPage(cartWord: string): boolean {
       .replace(/\s+/g, " ")
       .trim();
   document.querySelectorAll("[data-sg-cart]").forEach((e) => e.removeAttribute("data-sg-cart"));
-  const icon = Array.from(
-    document.querySelectorAll('header button, header [role="button"], header a, nav button, nav a, [class*="header" i] button, [class*="header" i] a, [id*="header" i] button, [id*="header" i] a')
-  )
+  // The page's top bar: a header-like element (or one itself), or the top 200px of the document.
+  const TOP_BAR = 'header, nav, [role="banner"], [class*="header" i], [id*="header" i], [class*="topbar" i], [class*="navbar" i]';
+  const NOT_ICON = /wish|favou?rite|account|login|\badd\b|hinzufugen|ajouter|anadir|aggiungi|toevoegen|lagg i|laeg i|legg i|dodaj/i;
+  const icon = Array.from(document.querySelectorAll('a, button, [role="button"]'))
     .filter((el) => {
       const r = (el as HTMLElement).getBoundingClientRect();
-      return r.width > 4 && r.height > 4 && window.getComputedStyle(el).visibility !== "hidden";
+      if (r.width <= 4 || r.height <= 4 || window.getComputedStyle(el).visibility === "hidden") return false;
+      return Boolean(el.closest(TOP_BAR)) || r.top + window.scrollY < 200;
     })
-    .find((el) => CW.test(labelOf(el)) && !/wish|favou?rite|account|login/i.test(labelOf(el)));
+    .find((el) => CW.test(labelOf(el)) && !NOT_ICON.test(labelOf(el)));
   if (!icon) return false;
   icon.setAttribute("data-sg-cart", "1");
   return true;

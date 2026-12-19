@@ -8,6 +8,7 @@ import {
   findLeadForm,
   normalizeAndValidateTargetUrl,
   planJourneys,
+  productPathScore,
   rankListingLinks,
   rankProductLinks,
   sameRegistrableDomain,
@@ -130,18 +131,21 @@ async function readPage(page: Page): Promise<ScannedPage & PageExtras> {
     const ld = Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map((s) => s.textContent ?? "");
     const ldListing = ld.some((t) => /"@type"\s*:\s*"(https?:\/\/schema\.org\/)?(ItemList|CollectionPage|OfferCatalog|SearchResultsPage)"/.test(t));
     const microdataProducts = document.querySelectorAll('[itemtype*="schema.org/Product"]').length;
+    const ogProduct = /product/i.test(document.querySelector('meta[property="og:type"]')?.getAttribute("content") ?? "");
     const isProduct =
       (!ldListing && ld.some((t) => /"@type"\s*:\s*(\[[^\]]*?)?"(https?:\/\/schema\.org\/)?Product(Group)?"/.test(t))) ||
-      /product/i.test(document.querySelector('meta[property="og:type"]')?.getAttribute("content") ?? "") ||
+      ogProduct ||
       microdataProducts === 1;
-    const listing = ldListing || microdataProducts > 2;
+    // Many product cards marked up as Products make a listing, unless the page says it is one product
+    // (Desigual's product pages carry 20+ marked-up recommendation cards).
+    const listing = ldListing || (microdataProducts > 2 && !ogProduct);
     const ADD = /^(add to (cart|bag|basket|trolley)|add\b(?! to (wish|fav|compare|list|registry))|buy now|in den warenkorb|ajouter au panier|añadir al carrito|aggiungi al carrello|toevoegen aan winkelwagen)/i;
     const NOT_MAIN = 'header, footer, nav, [role="dialog"], [aria-modal="true"], [class*="recommend" i], [class*="related" i], [class*="upsell" i], [class*="cross-sell" i], [class*="recently" i], [class*="quick" i], [class*="mini-cart" i], [class*="minicart" i], [class*="drawer" i]';
     const label = (b: Element) => (b instanceof HTMLInputElement ? b.value : text(b)) || b.getAttribute("aria-label") || "";
     const addButtons = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"]')).filter(
       (b) => visible(b) && ADD.test(label(b).trim()) && !/quick/i.test(label(b))
     );
-    const mainAdd = addButtons.find((b) => !b.closest(NOT_MAIN)) ?? null;
+    const mainAdd = addButtons.find((b) => !b.parentElement?.closest(NOT_MAIN) && !/quick/i.test(String((b as HTMLElement).className))) ?? null;
 
     const pf = document.querySelector('form[action*="/cart/add"], form.cart, form[data-product-form], form#product_addtocart_form');
     let productForm: { submitText: string; hasVariantPicker: boolean; variantLabel: string } | null = null;
@@ -207,9 +211,14 @@ async function notifyMeShown(page: Page): Promise<boolean> {
   return page
     .evaluate((src: string) => {
       const SOLD = new RegExp(src, "iu");
+      // Only the product's own buy box counts: a sold-out product in a "you may also like" carousel
+      // further down says nothing about this one.
+      const OTHER_PRODUCTS =
+        '[class*="recommend" i], [class*="related" i], [class*="carousel" i], [class*="slider" i], [class*="swiper" i], [class*="upsell" i], [class*="cross-sell" i], [class*="crosssell" i], [class*="you-may" i], [class*="complete-the-look" i]';
       return Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"]')).some((b) => {
         const r = (b as HTMLElement).getBoundingClientRect();
         if (r.width < 40 || r.height < 16 || b.closest("header, footer, nav, [role='dialog']")) return false;
+        if (r.top + window.scrollY > Math.max(1400, window.innerHeight * 1.6) || b.parentElement?.closest(OTHER_PRODUCTS)) return false;
         const t = ((b as HTMLElement).innerText || (b as HTMLInputElement).value || "").normalize("NFD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
         return t.length <= 40 && SOLD.test(t);
       });
@@ -387,12 +396,23 @@ export async function scanSiteForJourneys(
       const api = await catalogApiProducts(page, platform).catch(() => ({ urls: [] as string[] }));
       product = await tryProducts(api.urls, 3);
     }
-    if (!product) product = await tryProducts(rankProductLinks(home.links, crawlHost), 3);
+    // Homepage links that clearly name a product page come first. Weak ones (any page ending in
+    // .html or a number) wait until the sitemap has had its turn: on many stores they are info pages.
+    const homeLinks = rankProductLinks(home.links, crawlHost);
+    const strong = (u: string) => {
+      try {
+        return productPathScore(new URL(u).pathname) >= 8;
+      } catch {
+        return false;
+      }
+    };
+    if (!product) product = await tryProducts(homeLinks.filter(strong), 3);
     if (!product && timeLeft() > 18_000 && (await onStore())) {
-      // Sitemaps list every product on almost any platform.
+      // Sitemaps (and Shopping feeds) list every product on almost any platform.
       const sm = await sitemapProductCandidates(page, crawlHost, Math.min(9_000, timeLeft() - 15_000));
       product = await tryProducts(sm.urls, 3);
     }
+    if (!product) product = await tryProducts(homeLinks.filter((u) => !strong(u)), 2);
     if (!product) {
       for (const listingUrl of rankListingLinks(home.links, crawlHost).slice(0, 2)) {
         if (timeLeft() < 15_000) break;

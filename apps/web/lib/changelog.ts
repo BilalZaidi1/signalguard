@@ -8,6 +8,24 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.4.1",
+    date: "19 December 2026",
+    title: "The scan finds and plans more stores",
+    changes: [
+      "When the scan can't plan a checkout, the journey builder lists the product pages it read: scan again from one, or calibrate the built-in checkout steps on it in one click.",
+      "A calibration that fails on a checkout offers Try another product and Use the built-in checkout steps, and a store's bot check links straight to the allowlist settings.",
+      "The scan reads more catalogs: Google Shopping product feeds, gzipped sitemaps, sitemaps served from another host such as a CDN, and sitemaps that mix products with blog, campaign and help pages.",
+      "On country and language stores (/en_US/, /us/en/), the scan reads that locale's sitemap and picks products in the language you landed on.",
+      "More product pages are recognised: /pd/ paths and slug-plus-ID URLs on headless stores, and product pages that list many marked-up recommendations. Info pages that end in .html, policy pages in other languages and dated campaign pages are skipped.",
+      "Product pages with one clear Add to cart button are preferred over sets, outfits and bundles.",
+      "Add to cart buttons drawn as custom elements, the main button inside a product-grid layout, and buttons whose own class mentions an upsell script are found. A sold-out item in a recommendations carousel no longer marks the product as sold out.",
+      "The cart icon is found in more top bars, including links outside the page header and labels such as Indkøbskurv.",
+      "Size pickers are read on more stores: a label above the picker, a picker next to the Add to cart button, and sizes that only look disabled because of the store's styling. When the first size leaves the button disabled, the next one is tried.",
+      "A bot check that appears partway through a journey, on the cart page for example, is reported as the store's bot protection with how to let SignalGuard through, instead of as a failed step.",
+      "Option prompts in Swedish, Danish, Norwegian and Finnish, and more empty-cart messages, are understood.",
+    ],
+  },
+  {
     version: "1.4",
     date: "19 December 2026",
     title: "Checkout journeys that work on any store",

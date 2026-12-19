@@ -85,17 +85,28 @@ export function detectPlatform(hints: string[]): SitePlatform {
   return "unknown";
 }
 
-const PRODUCT_PATH = /\/(products?|p|item|items|dp|shop\/[^/]+\/[^/]+)\/[^/?#]+/i;
+const PRODUCT_PATH = /\/(products?|p|pd|pdp|item|items|dp|shop\/[^/]+\/[^/]+)\/[^/?#]+/i;
 /** "/floral-kurta/2-26-306-A-H1.html": a slug folder and a SKU-like file name (Salesforce Commerce Cloud, Magento). */
 const PRODUCT_FILE = /^\/[^/]+\/[^/]*\d[^/]*\.html?$/i;
-const PRODUCT_PATH_LOOSE = /\/[a-z0-9-]+-\d{3,}(\.html)?$|\.html$/i;
+// "/slug-1234", any ".html" page, or a long slug followed by a numeric ID ("/suede-classic-sneakers/399781").
+const PRODUCT_PATH_LOOSE = /\/[a-z0-9-]+-\d{3,}(\.html)?$|\.html$|\/[a-z0-9]+(-[a-z0-9]+){2,}\/\d{4,}\/?$/i;
 const NOT_PRODUCT = /\/(collections?|categor(y|ies)|cart|checkout|account|login|register|search|blogs?|pages|policies|help|faq|contact|about|wishlist|on\/demandware\.store)(\/|$|\?)/i;
 // Words that mark info pages ("/shipping-handling-usa.html", "/aboutus-US.html"), matched as whole words.
 const INFO_WORDS = new Set([
   "terms", "conditions", "condition", "privacy", "policy", "policies", "disclaimer", "about", "aboutus", "shipping", "delivery",
   "return", "returns", "refund", "refunds", "track", "tracking", "faq", "faqs", "help", "contact", "contactus", "career", "careers",
-  "jobs", "locator", "sitemap", "blog", "blogs", "press", "cookie", "cookies", "legal", "imprint", "warranty",
+  "jobs", "locator", "sitemap", "blog", "blogs", "press", "cookie", "cookies", "legal", "imprint", "warranty", "guarantee", "financing",
+  "finance", "credit", "klarna", "afterpay", "sustainability", "charity", "donate", "donation", "stockists", "affiliate", "affiliates",
+  "ambassador", "ambassadors", "wholesale", "reviews", "testimonials", "accessibility", "newsletter", "unsubscribe",
+  // The same pages in the languages SignalGuard's customers sell in (accents dropped).
+  "polityka", "prywatnosci", "regulamin", "datenschutz", "impressum", "agb", "widerruf", "versand", "lieferung", "privacidad", "envios",
+  "devoluciones", "livraison", "retours", "confidentialite", "mentions", "cgv", "spedizione", "resi", "verzending", "retourneren",
+  "integritet", "villkor", "fragt", "levering", "kontakt", "kundeservice", "kundenservice",
 ]);
+/** A page dated in its slug ("-21-08-2026", "-2026"): a campaign, a policy version or a news post. */
+const DATED_SLUG = /-(\d{1,2}-\d{1,2}-)?(19|20)\d{2}(\.html?)?$/;
+/** A SKU-like token in a file name: three digits or more ("212106", "2-26-306"), or letters and digits mixed ("POD001K", "26WWVW43"). */
+const SKU_TOKEN = /(^|[^a-z0-9])(\d{3,}|(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{4,})([^a-z0-9]|$)/i;
 // Also info pages when they end in .html, but real categories elsewhere ("/skin-care/", "/store/").
 const INFO_WORDS_PAGE_ONLY = new Set(["care", "store", "stores", "exchange", "exchanges"]);
 
@@ -127,8 +138,11 @@ function sameSite(href: string, hostname: string): URL | null {
 export function productPathScore(pathname: string): number {
   if (NOT_PRODUCT.test(pathname)) return 0;
   if (PRODUCT_PATH.test(pathname)) return 10;
-  if (PRODUCT_FILE.test(pathname)) return 8;
-  if (PRODUCT_PATH_LOOSE.test(pathname) && !isInfoSegment(pathname.split("/").pop() ?? "", true)) return 4;
+  const file = (pathname.split("/").pop() ?? "").replace(/\.html?$/i, "");
+  // "/int/5-year-guarantee.html" has a digit but no SKU: only a loose match at best.
+  if (PRODUCT_FILE.test(pathname) && SKU_TOKEN.test(file) && !isInfoSegment(file, true)) return 8;
+  const last = pathname.replace(/\/$/, "").split("/").pop() ?? "";
+  if (PRODUCT_PATH_LOOSE.test(pathname) && !isInfoSegment(last, true) && !DATED_SLUG.test(last)) return 4;
   return 0;
 }
 
@@ -162,7 +176,7 @@ export function rankListingLinks(links: ScannedLink[], hostname: string): string
   const scored = new Map<string, number>();
   for (const l of links) {
     const u = sameSite(l.href, hostname);
-    if (!u || u.pathname === "/" || NOT_LISTING.test(u.pathname)) continue;
+    if (!u || u.pathname === "/" || NOT_LISTING.test(u.pathname) || CART_PATH.test(`${u.pathname}${u.search}`)) continue;
     const segments = u.pathname.split("/").filter(Boolean);
     if (segments.length === 0 || segments.length > 3 || isInfoSegment(segments.at(-1) ?? "", false) || PRODUCT_PATH.test(u.pathname) || PRODUCT_FILE.test(u.pathname)) continue;
     let score = 0;
@@ -183,6 +197,15 @@ const CART_LINK = CART_PATH;
 
 function tidy(text: string) {
   return text.replace(/\s+/g, " ").trim().slice(0, 40);
+}
+
+/** The option a picker chooses, for the step wording: "Select Size:" → "size", "Choose your colour" → "colour". */
+export function optionWord(label: string): string {
+  const word = tidy(label.split(":")[0] ?? "")
+    .toLowerCase()
+    .replace(/^(please )?(select|choose|pick)( an?| your| the)? /, "")
+    .trim();
+  return word || "size";
 }
 
 /** Finds a lead form worth monitoring: one with an email (or phone) field. */
@@ -218,7 +241,7 @@ export function planJourneysHeuristic(scan: SiteScan): PlannedJourney[] {
       );
     }
     const variantStep =
-      form?.hasVariantPicker ? [`Select the first available ${tidy(form.variantLabel.split(":")[0] ?? "").toLowerCase() || "size"}`] : [];
+      form?.hasVariantPicker ? [`Select the first available ${optionWord(form.variantLabel)}`] : [];
     const steps = [...consentStep, ...variantStep, BUILTIN_STEP_TEXT.addToCart, BUILTIN_STEP_TEXT.openCart, BUILTIN_STEP_TEXT.checkout];
     notes.push("Stops on the first checkout page: SignalGuard never enters payment details or places an order.");
     if (scan.platform === "shopify") notes.push("Shopify store: the checkout step lands on Shopify's hosted checkout.");

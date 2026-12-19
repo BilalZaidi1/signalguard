@@ -121,6 +121,10 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
   const [scanError, setScanError] = useState("");
   /** Optional page to scan from (an in-stock product page) instead of the homepage. */
   const [scanFrom, setScanFrom] = useState("");
+  /** The scan or calibration hit the store's bot protection: point at the allowlist settings. */
+  const [scanBlocked, setScanBlocked] = useState(false);
+  /** Product pages calibration already ran on, so "Try another product" moves on. */
+  const [tried, setTried] = useState<string[]>([]);
   const [appliedPlan, setAppliedPlan] = useState<number | null>(null);
   const [moving, setMoving] = useState<number | null>(null);
   const [moveError, setMoveError] = useState("");
@@ -160,10 +164,13 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
     router.push(`/dashboard/domains/${r.domainId}/journeys/new`);
   }
 
-  async function scanSite() {
+  async function scanSite(from?: string) {
+    const startFrom = (from ?? scanFrom).trim();
+    if (from !== undefined) setScanFrom(from);
     setScanning(true);
     setScan(null);
     setScanError("");
+    setScanBlocked(false);
     setAppliedPlan(null);
     setScanStage(0);
     const timer = setInterval(() => setScanStage((s) => Math.min(s + 1, SCAN_STAGES.length - 1)), 4_000);
@@ -171,12 +178,14 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
       const res = await fetch("/api/v1/journeys/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ domain_id: domainId, ...(scanFrom.trim() ? { start_url: scanFrom.trim() } : {}) }),
+        body: JSON.stringify({ domain_id: domainId, ...(startFrom ? { start_url: startFrom } : {}) }),
       });
       const data = (await res.json()) as SiteScanResponse;
       if (!res.ok) setScanError(data.error?.message ?? `Scan failed (HTTP ${res.status}).`);
-      else if (data.status !== "ok") setScanError(data.message ?? "The scan could not read this site.");
-      else setScan(data);
+      else if (data.status !== "ok") {
+        setScanError(data.message ?? "The scan could not read this site.");
+        setScanBlocked(data.status === "waf_blocked");
+      } else setScan(data);
     } catch {
       setScanError("Network error while scanning.");
     } finally {
@@ -194,6 +203,34 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
     setAppliedPlan(i);
     invalidate();
     if (thenCalibrate) void calibrate({ startUrl: plan.start_url, steps: plan.steps.slice(0, 6) });
+  }
+
+  /** Product pages the scan read, in the order it read them. */
+  const productPages = [...new Set((scan?.pages_visited ?? []).filter((v) => v.kind === "product").map((v) => v.url))];
+  const hasCheckoutPlan = Boolean(scan?.plans.some((p) => p.kind === "checkout"));
+  const looksLikeCheckout = steps.some((s) => /cart|checkout|basket|bag|kasse|panier|carrito|carrello|winkelwagen|koszyk|varukorg|kurv/i.test(s));
+  const usesBuiltinCheckout = [TEMPLATES["Checkout funnel"]!, TEMPLATES["Checkout with a size"]!].some(
+    (t) => t.length === steps.length && t.every((x, i) => x === steps[i]),
+  );
+  const nextProduct = productPages.find((u) => u !== startUrl && !tried.includes(u)) ?? null;
+
+  /** Fills the builder with the built-in checkout steps, which work on any platform, starting on this page. */
+  function applyBuiltinCheckout(url: string, thenCalibrate = false) {
+    const builtin = TEMPLATES["Checkout with a size"]!;
+    setName("Checkout funnel");
+    setStartUrl(url);
+    setSteps(builtin);
+    setAppliedPlan(null);
+    invalidate();
+    document.getElementById("j-url")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (thenCalibrate) void calibrate({ startUrl: url, steps: builtin });
+  }
+
+  function tryAnotherProduct() {
+    if (!nextProduct) return;
+    setTried((t) => [...t, startUrl]);
+    setStartUrl(nextProduct);
+    void calibrate({ startUrl: nextProduct, steps });
   }
 
   const updateStep = (i: number, v: string) => setSteps((s) => s.map((x, j) => (j === i ? v : x)));
@@ -266,7 +303,7 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
           </div>
           <button
             type="button"
-            onClick={scanSite}
+            onClick={() => scanSite()}
             disabled={scanning || running}
             className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-[14px] font-semibold text-forest transition-transform hover:scale-[1.03] disabled:opacity-60"
           >
@@ -304,7 +341,18 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
           </ol>
         )}
 
-        {scanError && <p role="alert" className="relative mt-4 rounded-[14px] bg-white/15 px-4 py-3 text-[14px]">{scanError}</p>}
+        {scanError && (
+          <div role="alert" className="relative mt-4 rounded-[14px] bg-white/15 px-4 py-3 text-[14px]">
+            <p>{scanError}</p>
+            {scanBlocked && (
+              <p className="mt-1 text-[13px] text-white/80">
+                Ask the store to let SignalGuard through:{" "}
+                <a href={`/dashboard/domains/${domainId}#bot-protection`} className="font-semibold text-white underline underline-offset-2">set up an allowlist header</a>
+                , then scan again.
+              </p>
+            )}
+          </div>
+        )}
 
         {scan && (
           <div className="relative mt-5 space-y-4">
@@ -345,6 +393,29 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
               <p className="rounded-[14px] bg-white/15 px-4 py-3 text-[14px]">
                 {scan.message ?? "No product page or form with an email field was found. Paste an in-stock product URL above and scan again, or enter the steps yourself."}
               </p>
+            )}
+            {!hasCheckoutPlan && productPages.length > 0 && (
+              <div className="rounded-[14px] bg-white/10 px-4 py-3">
+                <p className="text-[14px] font-semibold">Plan the checkout from one of these product pages</p>
+                <p className="mt-0.5 text-[13px] text-white/75">
+                  The scan read them but couldn&apos;t confirm an Add to cart button it can use (sold out, a set or bundle, or a button it didn&apos;t recognise). Scan again from one, or run the built-in checkout steps on it.
+                </p>
+                <ul className="mt-3 space-y-2">
+                  {productPages.slice(0, 4).map((url) => (
+                    <li key={url} className="flex flex-wrap items-center gap-2">
+                      <a href={url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate font-mono text-[12px] underline decoration-white/30 underline-offset-2 hover:decoration-white">
+                        {url.replace(/^https?:\/\//, "")}
+                      </a>
+                      <button type="button" onClick={() => scanSite(url)} disabled={scanning || running} className="rounded-full bg-white/15 px-3 py-1.5 text-[12px] font-semibold hover:bg-white/25 disabled:opacity-60">
+                        Scan from here
+                      </button>
+                      <button type="button" onClick={() => applyBuiltinCheckout(url, true)} disabled={scanning || running} className="rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-forest hover:scale-[1.03] disabled:opacity-60">
+                        Calibrate checkout here
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
             {scan.pages_visited.length > 0 && (
               <details className="rounded-[14px] bg-white/10 px-4 py-3 text-[13px]">
@@ -445,7 +516,33 @@ export function JourneyBuilder({ domainId, hostname }: { domainId: string; hostn
                 <p className="font-semibold">
                   {result.status === "waf_blocked" ? "Blocked by a bot challenge" : `Step ${result.failed_step.order} failed: “${result.failed_step.instruction}”`}
                 </p>
-                <p className="mt-1">{result.failed_step.reason} Edit the step wording and re-run.</p>
+                <p className="mt-1">
+                  {result.failed_step.reason} {result.status === "waf_blocked" ? "" : "Edit the step wording and re-run, or:"}
+                </p>
+                {result.status === "waf_blocked" ? (
+                  <p className="mt-2">
+                    <a href={`/dashboard/domains/${domainId}#bot-protection`} className="font-semibold underline underline-offset-2">Set up an allowlist header</a>{" "}
+                    so the store&apos;s firewall lets SignalGuard through, then re-run.
+                  </p>
+                ) : (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {looksLikeCheckout && nextProduct && (
+                      <button type="button" onClick={tryAnotherProduct} disabled={running} className="rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-ink-primary shadow-sm hover:bg-subtle disabled:opacity-60">
+                        Try another product
+                      </button>
+                    )}
+                    {looksLikeCheckout && !usesBuiltinCheckout && (
+                      <button type="button" onClick={() => applyBuiltinCheckout(startUrl, true)} disabled={running} className="rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-ink-primary shadow-sm hover:bg-subtle disabled:opacity-60">
+                        Use the built-in checkout steps
+                      </button>
+                    )}
+                    {looksLikeCheckout && !scan && (
+                      <button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: "smooth" }); void scanSite(); }} disabled={running || scanning} className="rounded-full bg-white px-3 py-1.5 text-[12px] font-semibold text-ink-primary shadow-sm hover:bg-subtle disabled:opacity-60">
+                        Scan the site for another product
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

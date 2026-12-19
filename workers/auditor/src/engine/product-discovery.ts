@@ -178,6 +178,42 @@ async function wooProducts(page: Page): Promise<string[]> {
 }
 
 const LOC = /<loc>\s*(?:<!\[CDATA\[)?\s*([^<\]\s]+)/gi;
+
+/** Campaign parameters a feed adds to its links: a monitoring visit must not count as a Shopping click. */
+const TRACKING_PARAM = /^(utm_[a-z]+|gclid|gbraid|wbraid|fbclid|msclkid|ttclid|srsltid|mc_[a-z]+|_ga|ref|source|campaign)$/i;
+function withoutTracking(raw: string): string {
+  try {
+    const u = new URL(raw);
+    for (const k of [...u.searchParams.keys()]) if (TRACKING_PARAM.test(k)) u.searchParams.delete(k);
+    return u.toString();
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * A Google Merchant (Shopping) feed, which some stores serve as their product sitemap: RSS or Atom
+ * items with a link, an availability and a price. Only in-stock, priced items are kept.
+ */
+export function merchantFeedProducts(xml: string, max = 200): string[] {
+  if (!/xmlns:g=|<g:id>/i.test(xml.slice(0, 5_000))) return [];
+  const field = (item: string, name: string) =>
+    new RegExp(`<${name}>\\s*(?:<!\\[CDATA\\[)?\\s*([^<\\]]+)`, "i").exec(item)?.[1]?.trim() ?? null;
+  const out: string[] = [];
+  for (const m of xml.matchAll(/<(item|entry)\b[\s\S]*?<\/\1>/gi)) {
+    const item = m[0];
+    const link = field(item, "link") ?? field(item, "g:link") ?? /<link\b[^>]*\bhref="([^"]+)"/i.exec(item)?.[1] ?? null;
+    if (!link) continue;
+    // "in stock", "in_stock", or schema.org's "InStock".
+    const availability = (field(item, "g:availability") ?? "in stock").toLowerCase().replace(/^https?:\/\/schema\.org\//, "").replace(/[_-]/g, " ");
+    if (!/^in ?stock$/.test(availability)) continue;
+    const price = field(item, "g:sale_price") ?? field(item, "g:price");
+    if (price !== null && !(Number.parseFloat(price.replace(/[^\d.,]/g, "").replace(",", ".")) > 0)) continue;
+    out.push(withoutTracking(decodeXml(link)));
+    if (out.length >= max) break;
+  }
+  return [...new Set(out)];
+}
 // Whole words only: "sitemap" itself contains "item".
 const PRODUCT_SITEMAP = /(^|[^a-z])(products?|produkte?|produits?|productos?|prodotti|prodotto|produtos?|artikel|items?|catalog|pdp)(sitemap)?([^a-z]|$)/i;
 
@@ -266,7 +302,24 @@ const decodeXml = (s: string) => s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").
 /** Product URLs from the store's XML sitemaps (robots.txt first, then the usual locations). */
 async function sitemapProducts(page: Page, origin: string, hostname: string, budgetMs: number): Promise<string[]> {
   const until = Date.now() + budgetMs;
-  const queue: string[] = [];
+  // Country and language stores ("/en_US/") keep a sitemap per locale: read the one the scan
+  // landed on first, and prefer its files and URLs over other locales'.
+  let landedPath = "/";
+  try {
+    landedPath = new URL(page.url()).pathname;
+  } catch {
+    // about:blank
+  }
+  const localeSeg = /^\/([a-z]{2}(?:[-_][a-z]{2})?)(\/|$)/i.exec(landedPath)?.[1] ?? null;
+  const locale = localeSeg?.toLowerCase() ?? null;
+  const localeScore = (u: string) => {
+    if (!locale) return 0;
+    const t = u.toLowerCase().replace(/-/g, "_");
+    if (t.includes(locale.replace(/-/g, "_"))) return 2;
+    const lang = locale.slice(0, 2);
+    return new RegExp(`(^|[/_.])${lang}([/_.]|$)`).test(t) ? 1 : 0;
+  };
+  const queue: string[] = localeSeg ? [`/${localeSeg}/sitemap_index.xml`, `/${localeSeg}/sitemap.xml`] : [];
   const robots = await fetchSameOrigin(page, "/robots.txt", 4_000, 200_000);
   if (robots?.status === 200) {
     for (const m of robots.text.matchAll(/^\s*sitemap:\s*(\S+)/gim)) queue.push(m[1]!.trim());
@@ -290,11 +343,20 @@ async function sitemapProducts(page: Page, origin: string, hostname: string, bud
     // another host, such as a sitemap CDN, by the scanner itself.
     const ms = Math.min(7_000, Math.max(1_000, until - Date.now()));
     const r = next.origin === origin ? await fetchSameOrigin(page, `${next.pathname}${next.search}`, ms) : await fetchDirect(next.toString(), ms);
-    if (!r || r.status !== 200 || !/<(urlset|sitemapindex)\b/i.test(r.text.slice(0, 2_000))) continue;
+    if (!r || r.status !== 200) continue;
+    // A product sitemap that is really a Shopping feed (Christopher Ward's redirects to one).
+    const feed = /<(rss|feed)\b/i.test(r.text.slice(0, 2_000)) ? merchantFeedProducts(r.text) : [];
+    if (feed.length) {
+      productUrls.push(...feed);
+      if (productUrls.length >= 10) break;
+      continue;
+    }
+    if (!/<(urlset|sitemapindex)\b/i.test(r.text.slice(0, 2_000))) continue;
     const locs = [...r.text.matchAll(LOC)].map((m) => decodeXml(m[1]!));
     if (/<sitemapindex\b/i.test(r.text.slice(0, 2_000))) {
       // An index: open product sitemaps first, otherwise the first couple of children.
-      const children = locs;
+      // Stable sort: this locale's files first, then the store's own order.
+      const children = locs.map((u, i) => ({ u, i })).sort((a, b) => localeScore(b.u) - localeScore(a.u) || a.i - b.i).map((c) => c.u);
       const products = children.filter((u) => PRODUCT_SITEMAP.test(u.split("/").pop() ?? u));
       queue.unshift(...(products.length ? products.slice(0, 2) : children.slice(0, 2)));
       continue;
@@ -312,10 +374,23 @@ async function sitemapProducts(page: Page, origin: string, hostname: string, bud
       return false;
     }
   };
+  // Keep the landed locale's URLs when the sitemap has any of them.
+  const inLocale = (u: string) => {
+    try {
+      return new URL(u).pathname.split("/")[1]?.toLowerCase() === locale;
+    } catch {
+      return false;
+    }
+  };
+  const preferLocale = <T>(items: T[], url: (t: T) => string) => {
+    if (!locale) return items;
+    const local = items.filter((t) => inLocale(url(t)));
+    return local.length ? local : items;
+  };
   const fromProducts = productUrls.filter((u) => sameSite(u) && !NOT_A_PRODUCT.test(u) && new URL(u).pathname.length > 1);
-  if (fromProducts.length) return spread(fromProducts, 8);
+  if (fromProducts.length) return spread(preferLocale(fromProducts, (u) => u), 8);
   // A mixed sitemap: keep the URLs that look most like product pages.
-  return rankSitemapEntries(otherEntries.filter((e) => sameSite(e.loc)), hostname);
+  return rankSitemapEntries(preferLocale(otherEntries.filter((e) => sameSite(e.loc)), (e) => e.loc), hostname);
 }
 
 export interface ProductCandidates {

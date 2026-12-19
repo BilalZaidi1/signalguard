@@ -168,7 +168,8 @@ export function optionPickerInPage(arg: OptionPickerArgs): OptionPickResult {
       !b.querySelector('button, a, [role="button"]') &&
       classOf(b).split(/\s+/).some((t) => /^(button|btn)(-[a-z0-9]+)*$/i.test(t)));
   const addBtn = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"], [class*="button" i], [class*="btn" i]')).find((b) => {
-    if (!buttonLike(b) || !isShown(b) || excluded(b)) return false;
+    // The button's own class doesn't count (script hooks such as js-can-trigger-upsell), only its surroundings.
+    if (!buttonLike(b) || !isShown(b) || (b.parentElement && excluded(b.parentElement)) || /quick/i.test(String((b as HTMLElement).className))) return false;
     const t = fold(clean((b as HTMLElement).innerText || (b as HTMLInputElement).value)).toLowerCase();
     return ADD.test(t) || CHOOSE.test(t);
   });

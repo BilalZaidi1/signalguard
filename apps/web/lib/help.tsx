@@ -293,7 +293,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
           <li>
             Choose <strong>Scan site &amp; plan journey</strong> to let SignalGuard read your homepage and a product page and propose a checkout journey
             and a lead-form journey. Or start from a template, or write your own steps. If the scan picks the wrong product, paste an in-stock product
-            page into <strong>Start from a product page</strong> and scan again.
+            page into <strong>Start from a product page</strong> and scan again. If it can&apos;t plan a checkout, it lists the product pages it read:
+            choose <strong>Scan from here</strong>, or <strong>Calibrate checkout here</strong> to run the built-in checkout steps on that page.
           </li>
           <li>
             Run <strong>calibration</strong>. It goes through the steps once and shows the element it picked for each step, how sure it was, and every event
@@ -333,6 +334,10 @@ export const HELP_ARTICLES: HelpArticle[] = [
           <li>Journeys stop before payment. Don't write steps that pay or place an order.</li>
           <li>If a button moves or is renamed, SignalGuard tries to find it again and notes the repair on the run.</li>
           <li>Read the Good to know list after calibration: it says what SignalGuard worked around on the store, such as a covered checkout button it clicked directly.</li>
+          <li>
+            If calibration stops on a checkout step, choose <strong>Try another product</strong> (a sold-out or bundle product is the usual cause) or{" "}
+            <strong>Use the built-in checkout steps</strong> if you wrote your own wording.
+          </li>
         </ul>
         <h2>Schedules and limits</h2>
         <ul>

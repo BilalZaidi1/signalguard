@@ -163,7 +163,8 @@ export const EXPRESS_PAY_SOURCE = alt(["paypal", "apple ?pay", "google ?pay", "g
 /** Words for the cart itself: link texts, aria-labels and URL path segments. */
 export const CART_WORD_SOURCE = alt([
   "cart", "basket", "bag", "trolley", "warenkorb", "einkaufswagen", "panier", "carrito", "cesta", "bolsa", "carrello", "carrinho",
-  "sacola", "winkelwagen(tje)?", "winkelmand(je)?", "koszyk", "košík", "košík", "varukorg", "kundvagn", "kurv", "handlekurv",
+  "sacola", "winkelwagen(tje)?", "winkelmand(je)?", "winkeltas", "koszyk", "košík", "varukorg", "kundvagn", "kurv", "handlekurv", "handlevogn",
+  "handlepose", "indkøbskurv", "indkøbsvogn", "indkøbspose", "einkaufskorb", "einkaufstasche", "shoppingbag", "shoppingcart", "ostoskassi",
   "ostoskori", "kosár", "coș", "cos", "sepet", "καλάθι", "корзина", "кошик", "السلة", "عربة", "סל", "カート", "购物车", "購物車",
   "장바구니", "keranjang", "troli", "giỏ hàng", "ตะกร้า",
 ]);

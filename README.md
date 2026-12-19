@@ -119,6 +119,17 @@ The AI steps (turning plain-English journey steps into selectors, self-healing b
 | `sg-purge-stale-invites` | daily at 03:40 | Deletes team invites that were accepted, revoked or expired more than 30 days ago. |
 | CMP canary (GitHub Actions) | Sundays 04:00 | Checks the cookie-banner selectors against the CMP vendors' own sites. The job fails on real selector drift. |
 
+## Store benchmark
+
+`scripts/journey-bench.ts` runs the real scan and calibration engine in a local browser against the public stores in `scripts/journey-bench-stores.json` (45 stores on Shopify, Salesforce Commerce Cloud, WooCommerce, Magento, Shopware, BigCommerce, OpenCart and custom platforms, in 13 countries). For each store it scans the site, takes the suggested checkout plan and calibrates it up to the first checkout page, never further. Lead forms are only filled in, never submitted.
+
+```bash
+pnpm tsx scripts/journey-bench.ts --concurrency 3          # every store
+pnpm tsx scripts/journey-bench.ts --only khaadi,allbirds    # a few stores
+```
+
+Results go to `bench-results/<timestamp>.json` (git-ignored) with a one-line summary per store. Run it before changing product discovery, the planner or the built-in checkout steps, and compare the "reached checkout" count with the last run.
+
 ## Status
 
 Release 1.1 (launch-ready) is done. Monitoring closes the loop: a failing run is re-checked after 60 seconds, a confirmed failure opens an incident with an AI fix ticket and alerts Slack and email, and the next passing run resolves it. Customers can run a journey on demand, read every run in plain English, edit or delete journeys, send test alerts, manage their subscription in Paddle's portal and allowlist SignalGuard behind bot protection. Terms, Privacy and Refund pages, a getting-started checklist and branded 404/error pages are in place.
@@ -126,3 +137,5 @@ Release 1.1 (launch-ready) is done. Monitoring closes the loop: a failing run is
 Release 1.2 (agency) is done: team invites with roles and per-plan seats; the agency's logo on client status pages and the Monday digest; a 30-day health trend on every domain, journey and status page; and annual billing, with in-place plan changes for subscribers.
 
 Release 1.3 (growth) is done: permission-based roles with custom roles; a full-screen dashboard; monitoring that resumes after a re-upgrade; the Supabase advisor findings fixed; a help center at `/help` and a changelog; saving a free report to a workspace; "Leaks for EU visitors" labels for stores outside the EU; cookieless product analytics; and branded sign-in emails through Resend with Google sign-in, both switched on from your accounts (see "Sign-in emails" and deployment step 1). The back office will be planned separately. See [docs/PRODUCT-PLAN.md](docs/PRODUCT-PLAN.md) for the plan and [docs/ROADMAP.md](docs/ROADMAP.md) for the build history.
+
+Release 1.4 (journeys on any store) is done: Scan site & plan reads a store's catalog API, sitemaps or Google Shopping feed to find an in-stock product on any platform, and the built-in checkout steps (cookie banner, size picker, Add to cart, cart, checkout) work across platforms and languages, stopping on the first checkout page. Popups are closed between steps, sign-in gates end a journey, and bot checks are reported with how to let SignalGuard through. When the scan can't plan a checkout, the journey builder lists the product pages it read and offers recovery options. Progress is measured with the store benchmark above.
