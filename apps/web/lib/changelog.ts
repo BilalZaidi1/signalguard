@@ -23,6 +23,7 @@ export const CHANGELOG: ChangelogRelease[] = [
       "Size pickers are read on more stores: a label above the picker, a picker next to the Add to cart button, and sizes that only look disabled because of the store's styling. When the first size leaves the button disabled, the next one is tried.",
       "A bot check that appears partway through a journey, on the cart page for example, is reported as the store's bot protection with how to let SignalGuard through, instead of as a failed step.",
       "Option prompts in Swedish, Danish, Norwegian and Finnish, and more empty-cart messages, are understood.",
+      "A scan or calibration that runs out of computing time on a heavy store now says so and what to try, instead of showing an HTTP error, and a scan is no longer retried when a retry would stop the same way.",
     ],
   },
   {

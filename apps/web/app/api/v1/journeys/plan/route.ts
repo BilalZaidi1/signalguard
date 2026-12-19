@@ -4,6 +4,7 @@ import { PLAN_LIMITS, deniedMessage, urlBelongsToDomain } from "@signalguard/cor
 import { decryptSecret } from "@/lib/crypto";
 import { enforcePublicIpRateLimit, signInternalRequest } from "@/lib/security";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { readWorkerFailure } from "@/lib/worker-response";
 import { permissionsInWorkspace } from "@/lib/workspace";
 
 export const runtime = "nodejs";
@@ -82,13 +83,17 @@ export async function POST(req: NextRequest) {
     });
   try {
     let res = await call();
-    // The browser pool can be briefly busy; one retry covers most of it.
-    if (res.status === 503) {
-      await new Promise((r) => setTimeout(r, 8_000));
-      res = await call();
+    if (!res.ok) {
+      let failure = await readWorkerFailure(res, "scan");
+      // The browser pool can be briefly busy; one retry covers most of it. A scan stopped for
+      // running out of CPU time would only stop again.
+      if (failure.retryable) {
+        await new Promise((r) => setTimeout(r, 8_000));
+        res = await call();
+        if (!res.ok) failure = await readWorkerFailure(res, "scan");
+      }
+      if (!res.ok) return fail(failure.code, failure.message, failure.status);
     }
-    if (res.status === 503) return fail("BROWSER_BUSY", "All scan browsers are busy right now. Try again in a minute.", 503);
-    if (!res.ok) return fail("WORKER_ERROR", `The browser worker returned HTTP ${res.status}.`, 502);
     const result = (await res.json()) as {
       plans?: { start_url: string }[];
       redirect?: { from: string; to: string; same_site: boolean } | null;

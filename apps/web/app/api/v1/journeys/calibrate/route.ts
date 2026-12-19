@@ -3,6 +3,7 @@ import { CalibrationRequestSchema, PLAN_LIMITS, deniedMessage, suggestBaselineAs
 import { decryptSecret } from "@/lib/crypto";
 import { enforcePublicIpRateLimit, signInternalRequest } from "@/lib/security";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { readWorkerFailure } from "@/lib/worker-response";
 import { permissionsInWorkspace } from "@/lib/workspace";
 
 export const runtime = "nodejs";
@@ -72,7 +73,10 @@ export async function POST(req: NextRequest) {
       body,
       signal: AbortSignal.timeout(110_000),
     });
-    if (!res.ok) return fail("WORKER_ERROR", `The browser worker returned HTTP ${res.status}.`, 502);
+    if (!res.ok) {
+      const failure = await readWorkerFailure(res, "calibration");
+      return fail(failure.code, failure.message, failure.status);
+    }
     result = await res.json();
   } catch {
     return fail("WORKER_TIMEOUT", "The calibration browser did not respond in time. Try fewer steps.", 504);
